@@ -1,3 +1,5 @@
+using System;
+
 namespace FundingRadar.Core.Models;
 
 public class Opportunity
