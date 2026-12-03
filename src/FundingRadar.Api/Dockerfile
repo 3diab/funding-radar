@@ -1,8 +1,8 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
-COPY ["FundingRadar.Api/FundingRadar.Api.csproj", "FundingRadar.Api/"]
-COPY ["FundingRadar.Core/FundingRadar.Core.csproj", "FundingRadar.Core/"]
-COPY ["FundingRadar.Infrastructure/FundingRadar.Infrastructure.csproj", "FundingRadar.Infrastructure/"]
+COPY ["src/FundingRadar.Api/FundingRadar.Api.csproj", "FundingRadar.Api/"]
+COPY ["src/FundingRadar.Core/FundingRadar.Core.csproj", "FundingRadar.Core/"]
+COPY ["src/FundingRadar.Infrastructure/FundingRadar.Infrastructure.csproj", "FundingRadar.Infrastructure/"]
 RUN dotnet restore "FundingRadar.Api/FundingRadar.Api.csproj"
 COPY . .
 WORKDIR "/src/FundingRadar.Api"
