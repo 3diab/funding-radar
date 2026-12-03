@@ -15,7 +15,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      - ConnectionStrings__DefaultConnection=Host=funding-radar-db;Port=5432;Database=fundingradar;Username=admin;Password=securepassword;
+      - ConnectionStrings__DefaultConnection=Host=epgdxst46gm9nscr5vwleugm;Port=5432;Database=fundingradar;Username=postgres;Password=2nsQfdlKOBIG73pOXrRyxxHws2MZAd3DFzYAdrz8d4Q0wNcpMEh1JrntZQ0e7Vlj;
       - TZ=Europe/Stockholm
     depends_on:
       - funding-radar-db
