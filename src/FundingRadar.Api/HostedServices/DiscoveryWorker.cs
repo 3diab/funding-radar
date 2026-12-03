@@ -1,6 +1,8 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using FundingRadar.Infrastructure.Data;
 using FundingRadar.Core.Models;
 using FundingRadar.Api.Services;
