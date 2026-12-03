@@ -6,7 +6,7 @@ export default function Home() {
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
 
   useEffect(() => {
-    fetch('http://funding-radar-api:5000/api/opportunities')
+    fetch('/api/opportunities')
       .then(res => res.json())
       .then(data => setOpportunities(data));
   }, []);
@@ -32,7 +32,7 @@ export default function Home() {
               <tr key={op.id} className="border-b hover:bg-gray-50">
                 <td className="p-2 font-medium">{op.title}</td>
                 <td className="p-2">{op.sourceName}</td>
-                <td className="p-2">{op.deadline?.toLocaleDateString()}</td>
+                <td className="p-2">{op.deadline}</td>
                 <td className="p-2">
                   <span className={`px-2 py-1 rounded text-sm ${
                     (op.matchScore ?? 0) > 70 ? 'bg-green-100 text-green-800' : 'bg-gray-100'
