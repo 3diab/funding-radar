@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using FundingRadar.Infrastructure.Data;
 using FundingRadar.Api.HostedServices;
 using FundingRadar.Api.Services;
