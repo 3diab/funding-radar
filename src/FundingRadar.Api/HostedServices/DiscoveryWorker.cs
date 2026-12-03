@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -75,7 +76,7 @@ public class DiscoveryWorker : BackgroundService
                 }
             };
 
-            if (mockNewOpps.Any())
+            if (mockNewOpps.Count > 0)
             {
                 db.Opportunities.AddRange(mockNewOpps);
                 await db.SaveChangesAsync(stoppingToken);
