@@ -1,10 +1,15 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
+
+# Copy project files for restore
 COPY ["src/FundingRadar.Api/FundingRadar.Api.csproj", "FundingRadar.Api/"]
 COPY ["src/FundingRadar.Core/FundingRadar.Core.csproj", "FundingRadar.Core/"]
 COPY ["src/FundingRadar.Infrastructure/FundingRadar.Infrastructure.csproj", "FundingRadar.Infrastructure/"]
 RUN dotnet restore "FundingRadar.Api/FundingRadar.Api.csproj"
-COPY . .
+
+# Copy source files
+COPY src/ .
+
 WORKDIR "/src/FundingRadar.Api"
 RUN dotnet build "FundingRadar.Api.csproj" -c Release -o /app/build
 
