@@ -14,8 +14,6 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    ports:
-      - "80:80"
     environment:
       - ConnectionStrings__DefaultConnection=Host=funding-radar-db;Port=5432;Database=fundingradar;Username=admin;Password=securepassword;
       - TZ=Europe/Stockholm
