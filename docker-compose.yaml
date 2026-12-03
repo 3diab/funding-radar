@@ -1,43 +1,24 @@
-version: '3.8'
-
 services:
   funding-radar-db:
     image: pgvector/pgvector:pg16
-    container_name: funding-radar-db
-    restart: always
+    restart: unless-stopped
     environment:
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: securepassword
       POSTGRES_DB: fundingradar
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
 
-  funding-radar-api:
+  funding-radar:
     build:
       context: .
-      dockerfile: src/FundingRadar.Api/Dockerfile
-    container_name: funding-radar-api
-    restart: always
-    ports:
-      - "5000:80"
+      dockerfile: Dockerfile
+    restart: unless-stopped
     environment:
       - ConnectionStrings__DefaultConnection=Host=funding-radar-db;Port=5432;Database=fundingradar;Username=admin;Password=securepassword;
       - TZ=Europe/Stockholm
     depends_on:
       - funding-radar-db
-    volumes:
-      - ./logs:/app/logs
-
-  funding-radar-web:
-    build: ./web
-    container_name: funding-radar-web
-    restart: always
-    ports:
-      - "3000:3000"
-    depends_on:
-      - funding-radar-api
 
 volumes:
   pgdata:
