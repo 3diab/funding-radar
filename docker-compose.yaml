@@ -15,7 +15,9 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   funding-radar-api:
-    build: ./src/FundingRadar.Api
+    build:
+      context: .
+      dockerfile: src/FundingRadar.Api/Dockerfile
     container_name: funding-radar-api
     restart: always
     ports:
