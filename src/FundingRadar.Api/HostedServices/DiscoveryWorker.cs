@@ -47,12 +47,14 @@ public class DiscoveryWorker : BackgroundService
 
             _logger.LogInformation("Startar daglig uppdatering och matchning...");
 
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var matchingService = scope.ServiceProvider.GetRequiredService<MatchingService>();
+            try
+            {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var matchingService = scope.ServiceProvider.GetRequiredService<MatchingService>();
 
-            // 1. Skapa/Fyll företagsprofilen med godkända nyckelord
-            if (!await db.CompanyProfiles.AnyAsync())
+                // 1. Skapa/Fyll företagsprofilen med godkända nyckelord
+                if (!await db.CompanyProfiles.AnyAsync())
             {
                 db.CompanyProfiles.Add(new CompanyProfile 
                 { 
@@ -86,6 +88,11 @@ public class DiscoveryWorker : BackgroundService
             await matchingService.UpdateMatchesAsync();
 
             _logger.LogInformation("Dagens uppdatering klar!");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Fel vid daglig uppdatering (ignorerat, försöker igen nästa cykel)");
+            }
         }
     }
 }
