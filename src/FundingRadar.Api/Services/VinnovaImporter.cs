@@ -22,9 +22,11 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
     public async Task ImportAsync(CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        // The date in the API URL filters by last modification, not by opening date.
+        // Use the previous calendar year so this full snapshot URL is stable across daily runs.
+        // The API filters by last modification, not by opening date.
+        var modifiedSince = new DateTime(now.Year - 1, 1, 1);
         var rounds = await client.GetFromJsonAsync<ApplicationRound[]>(
-            FormattableString.Invariant($"{Feed}{now.AddYears(-2):yyyy-MM-dd}"), cancellationToken)
+            FormattableString.Invariant($"{Feed}{modifiedSince:yyyy-MM-dd}"), cancellationToken)
             ?? throw new InvalidOperationException("Vinnovas API returnerade ingen lista.");
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
