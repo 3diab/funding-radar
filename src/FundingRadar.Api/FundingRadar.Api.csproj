@@ -15,4 +15,7 @@
     <ProjectReference Include="../FundingRadar.Core/FundingRadar.Core.csproj" />
     <ProjectReference Include="../FundingRadar.Infrastructure/FundingRadar.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Update="vinnova-bootstrap.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

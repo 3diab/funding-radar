@@ -46,13 +46,16 @@ public class DiscoveryWorker : BackgroundService
                     await db.SaveChangesAsync(stoppingToken);
                 }
 
-                await importer.ImportAsync(stoppingToken);
+                var liveImportSucceeded = await importer.ImportAsync(stoppingToken);
                 await matchingService.UpdateMatchesAsync();
-                var now = DateTime.Now;
-                var nextRun = now.Date.AddHours(5);
-                if (nextRun <= now)
-                    nextRun = nextRun.AddDays(1);
-                retryDelay = nextRun - now;
+                if (liveImportSucceeded)
+                {
+                    var now = DateTime.Now;
+                    var nextRun = now.Date.AddHours(5);
+                    if (nextRun <= now)
+                        nextRun = nextRun.AddDays(1);
+                    retryDelay = nextRun - now;
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

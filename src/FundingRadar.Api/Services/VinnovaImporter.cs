@@ -1,9 +1,11 @@
 #nullable enable
 
 using System;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Core.Models;
@@ -19,15 +21,32 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
     private const string Feed = "https://data.vinnova.se/api/ansokningsomgangar/";
     private static readonly TimeZoneInfo Stockholm = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm");
 
-    public async Task ImportAsync(CancellationToken cancellationToken)
+    public async Task<bool> ImportAsync(CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
         // Use the previous calendar year so this full snapshot URL is stable across daily runs.
         // The API filters by last modification, not by opening date.
         var modifiedSince = new DateTime(now.Year - 1, 1, 1);
-        var rounds = await client.GetFromJsonAsync<ApplicationRound[]>(
-            FormattableString.Invariant($"{Feed}{modifiedSince:yyyy-MM-dd}"), cancellationToken)
-            ?? throw new InvalidOperationException("Vinnovas API returnerade ingen lista.");
+        ApplicationRound[] rounds;
+        var live = true;
+        try
+        {
+            rounds = await client.GetFromJsonAsync<ApplicationRound[]>(
+                FormattableString.Invariant($"{Feed}{modifiedSince:yyyy-MM-dd}"), cancellationToken)
+                ?? throw new JsonException("Vinnovas API returnerade ingen lista.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException ||
+                                    ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Vinnovas API kunde inte läsas. Försöker igen om fem minuter.");
+            if (await db.Opportunities.AnyAsync(o => o.SourceName == SourceName, cancellationToken))
+                return false;
+
+            await using var snapshot = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "vinnova-bootstrap.json"));
+            rounds = await JsonSerializer.DeserializeAsync<ApplicationRound[]>(snapshot, cancellationToken: cancellationToken)
+                ?? throw new JsonException("Vinnovas startdata saknar en lista.");
+            live = false;
+        }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(823157450)", cancellationToken);
@@ -64,7 +83,8 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        logger.LogInformation("Vinnova: {Count} nya utlysningar importerades.", imported);
+        logger.LogInformation("Vinnova: {Count} nya utlysningar importerades (direkt från API: {Live}).", imported, live);
+        return live;
     }
 
     private static DateTime? ToUtc(DateTime? date) => date switch
