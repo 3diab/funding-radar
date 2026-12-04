@@ -97,14 +97,22 @@ public class MatchingService(AppDbContext db)
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockMatchingAsync(cancellationToken);
         var profile = await ProfileAsync(cancellationToken);
-        if (profile == null) return false;
+        if (profile == null)
+        {
+            profile = new CompanyProfile();
+            db.CompanyProfiles.Add(profile);
+        }
 
         var current = Keywords(profile);
         if (!current.Contains(keyword, StringComparer.OrdinalIgnoreCase)) return false;
 
-        profile.Keywords = string.Join("; ", current
-            .Where(k => !string.Equals(k, keyword, StringComparison.OrdinalIgnoreCase))
-            .Select(k => k.Trim()));
+        var removed = profile.RemovedKeywords
+            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
+            .Select(r => r.Trim())
+            .Where(r => !string.Equals(r, keyword, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        removed.Add(keyword);
+        profile.RemovedKeywords = string.Join("; ", removed);
         await UpdateAsync(Keywords(profile), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -140,10 +148,21 @@ public class MatchingService(AppDbContext db)
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private static string[] Keywords(CompanyProfile profile) =>
-        profile.Keywords.Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
-            .Concat(Defaults).Select(keyword => keyword.Trim()).Where(keyword => keyword.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    private static string[] Keywords(CompanyProfile profile)
+    {
+        var removed = profile.RemovedKeywords
+            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
+            .Select(r => r.Trim().ToLowerInvariant())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return profile.Keywords.Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
+            .Concat(Defaults)
+            .Select(keyword => keyword.Trim())
+            .Where(keyword => keyword.Length > 0)
+            .Where(keyword => !removed.Contains(keyword.ToLowerInvariant()))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
 
     private static bool IsMatch(string text, string keyword) => keyword.Length <= 3
         ? Regex.IsMatch(text, @"(?<![\p{L}\p{N}])" + Regex.Escape(keyword) + @"(?![\p{L}\p{N}])",
