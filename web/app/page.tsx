@@ -49,6 +49,24 @@ const statuses = {
 type OpportunityStatus = keyof typeof statuses;
 const statusOptions = Object.keys(statuses) as OpportunityStatus[];
 
+const matchRanges = [
+  { value: 'all', label: 'Alla matchningar', minimum: 0, maximum: 100 },
+  { value: 'high', label: '70–100 %', minimum: 70, maximum: 100 },
+  { value: 'medium', label: '50–69 %', minimum: 50, maximum: 69 },
+  { value: 'low', label: '25–49 %', minimum: 25, maximum: 49 },
+  { value: 'positive', label: 'Över 0 till 24 %', minimum: 1, maximum: 24 },
+  { value: 'zero', label: '0 %', minimum: 0, maximum: 0 },
+] as const;
+type MatchRange = typeof matchRanges[number];
+
+function isInMatchRange(score: number | null, range: MatchRange) {
+  if (range.value === 'all') return true;
+  if (score === null) return false;
+  // Follow the displayed whole-percent score and keep positive scores below 1% in their own band.
+  const percent = score > 0 ? Math.max(1, Math.round(score)) : 0;
+  return percent >= range.minimum && percent <= range.maximum;
+}
+
 function workflowStatus(value: string): OpportunityStatus {
   return statusOptions.find(status => status === value) ?? 'New';
 }
@@ -412,14 +430,17 @@ function Portal({ lock }: { lock: () => void }) {
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
   const [programme, setProgramme] = useState('');
   const [visibleStatuses, setVisibleStatuses] = useState<OpportunityStatus[]>(statusOptions);
+  const [matchRange, setMatchRange] = useState<MatchRange>(matchRanges[0]);
   const sortBy = (key: string) => setSort(prev =>
     prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' });
 
   const programmes = Array.from(new Set((opportunities ?? []).map(fundingProgramme))).sort((a, b) => a.localeCompare(b, 'sv'));
   const visible = (opportunities ?? []).filter(item =>
-    (!programme || fundingProgramme(item) === programme) && visibleStatuses.includes(workflowStatus(item.status)));
-  const matched = sortOpportunities(visible.filter(item => item.matchScore !== 0), sort.key, sort.dir);
-  const unmatched = sortOpportunities(visible.filter(item => item.matchScore === 0), sort.key, sort.dir);
+    (!programme || fundingProgramme(item) === programme) && visibleStatuses.includes(workflowStatus(item.status)) &&
+    isInMatchRange(item.matchScore, matchRange));
+  const showZeroInMainList = matchRange.value === 'zero';
+  const matched = sortOpportunities(visible.filter(item => showZeroInMainList || item.matchScore !== 0), sort.key, sort.dir);
+  const unmatched = showZeroInMainList ? [] : sortOpportunities(visible.filter(item => item.matchScore === 0), sort.key, sort.dir);
 
   function updateStatus(id: number, status: OpportunityStatus) {
     setOpportunities(items => items?.map(item => item.id === id ? { ...item, status } : item) ?? null);
@@ -527,6 +548,15 @@ function Portal({ lock }: { lock: () => void }) {
                   <option value="">Alla program och källor</option>
                   {programme && !programmes.includes(programme) && <option>{programme}</option>}
                   {programmes.map(value => <option key={value}>{value}</option>)}
+                </select>
+              )}
+              {opportunities && opportunities.length > 0 && (
+                <select className="refresh-button" aria-label="Filtrera på matchning"
+                  value={matchRange.value} onChange={event => {
+                    const value = event.target.value;
+                    setMatchRange(matchRanges.find(range => range.value === value) ?? matchRanges[0]);
+                  }}>
+                  {matchRanges.map(range => <option key={range.value} value={range.value}>{range.label}</option>)}
                 </select>
               )}
               {opportunities && opportunities.length > 0 && (
