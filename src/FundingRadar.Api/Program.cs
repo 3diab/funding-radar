@@ -75,6 +75,10 @@ await using (var scope = app.Services.CreateAsyncScope())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.EnsureCreatedAsync();
     await db.Database.ExecuteSqlRawAsync("""
+        ALTER TABLE "CompanyProfiles"
+          ADD COLUMN IF NOT EXISTS "RemovedKeywords" text NOT NULL DEFAULT '';
+        """);
+    await db.Database.ExecuteSqlRawAsync("""
         ALTER TABLE "Opportunities"
           ADD COLUMN IF NOT EXISTS "GrantAmount" numeric,
           ADD COLUMN IF NOT EXISTS "OpensAt" timestamptz,

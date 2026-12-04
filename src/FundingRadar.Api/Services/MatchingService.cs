@@ -150,12 +150,13 @@ public class MatchingService(AppDbContext db)
 
     private static string[] Keywords(CompanyProfile profile)
     {
-        var removed = profile.RemovedKeywords
+        var removed = (profile.RemovedKeywords ?? "")
             .Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
             .Select(r => r.Trim().ToLowerInvariant())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        return profile.Keywords.Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
+        return (profile.Keywords ?? "")
+            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
             .Concat(Defaults)
             .Select(keyword => keyword.Trim())
             .Where(keyword => keyword.Length > 0)
