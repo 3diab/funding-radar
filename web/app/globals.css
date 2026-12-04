@@ -457,3 +457,71 @@ time,
   margin-bottom: 1rem;
   color: var(--fjord);
 }
+
+.portal-nav { display: flex; flex-wrap: wrap; gap: .375rem; }
+.portal-nav button {
+  color: var(--papper);
+  border: 1px solid transparent;
+  padding: .375rem .625rem;
+  background: transparent;
+  border-radius: .25rem;
+  cursor: pointer;
+}
+.portal-nav button[aria-current], .portal-nav button:hover { border-color: var(--dis); }
+
+.eligibility { background: var(--dis); padding: .75rem 1rem; margin-top: 1rem; border-radius: .375rem; }
+.eligibility h3 { margin-top: 0; }
+.formal-requirements { padding-inline-start: 1.25rem; }
+.formal-requirements li + li { margin-top: .5rem; }
+
+.access-page {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 1rem;
+  background: var(--fjord);
+}
+.access-card {
+  width: min(100%, 28rem);
+  padding: clamp(1.25rem, 5vw, 2rem);
+  color: var(--grafit);
+  background: var(--papper);
+  border-radius: .625rem;
+}
+.access-card h1 { margin: .5rem 0 1rem; color: var(--fjord); font-size: clamp(2rem, 9vw, 3rem); }
+.access-card form { display: grid; gap: .625rem; }
+.access-card label, .source-form label { font-weight: 600; }
+.access-card input, .source-form input {
+  width: 100%;
+  border: 1px solid var(--sten);
+  border-radius: .25rem;
+  background: var(--papper);
+  color: var(--grafit);
+  font: inherit;
+  padding: .5rem .625rem;
+}
+.access-card button {
+  background: var(--fjord);
+  color: var(--papper);
+  border: 1px solid var(--fjord);
+  padding: .625rem;
+  border-radius: .25rem;
+  cursor: pointer;
+}
+.access-card form p { margin: 0; color: #b4470f; }
+
+.source-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  align-items: end;
+  gap: .75rem;
+}
+.source-form label { display: grid; gap: .25rem; }
+.source-list { list-style: none; }
+.source-list li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.source-list li + li { padding-top: .75rem; margin-top: .75rem; border-top: 1px solid var(--dis); }
+.source-list a { color: var(--fjord); font-weight: 700; overflow-wrap: anywhere; }
+.source-list span { display: block; color: var(--sten); font-size: .875rem; }
+@media (max-width: 40rem) {
+  .source-form { grid-template-columns: minmax(0, 1fr); }
+}

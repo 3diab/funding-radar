@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { vinnovaPage } from './vinnova-links';
+import { AccessGate } from './access-gate';
+import { Sources } from './sources';
 
 interface Opportunity {
   id: number;
@@ -52,13 +54,32 @@ function sourceLink(value: string) {
 
 function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [requirements, setRequirements] = useState<{
+    eligibility: string | null;
+    scope: string | null;
+    funding: string | null;
+    formal: string[];
+    publicUrl: string | null;
+  } | null>(null);
+  const [requirementsDone, setRequirementsDone] = useState(false);
   const source = sourceLink(opportunity.sourceUrl);
   const isVinnovaData = source?.hostname === 'data.vinnova.se';
-  const publicPage = isVinnovaData ? vinnovaPage(source) : source?.href;
+  const publicPage = requirements?.publicUrl ?? (isVinnovaData ? vinnovaPage(source) : source?.href);
 
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/opportunities/${opportunity.id}/requirements`, { signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        if (response.ok && !controller.signal.aborted) setRequirements(await response.json());
+      })
+      .catch(() => undefined)
+      .finally(() => { if (!controller.signal.aborted) setRequirementsDone(true); });
+    return () => controller.abort();
+  }, [opportunity.id]);
 
   return (
     <dialog ref={dialog} className="opportunity-details" aria-labelledby="opportunity-title" onClose={onClose}>
@@ -84,8 +105,23 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
             <dd>{statuses[opportunity.status] ?? opportunity.status}</dd>
           </div>
         </dl>
+        <section className="eligibility">
+          <h3>Vem kan söka och vilka parter krävs?</h3>
+          <p>{requirements?.eligibility || (requirementsDone
+            ? 'Villkoren kunde inte hämtas till detaljvyn. Läs dem hos källan.'
+            : 'Hämtar ansökningsvillkor…')}</p>
+        </section>
+        {requirements && requirements.formal.length > 0 && (
+          <section>
+            <h3>Formella krav</h3>
+            <ul className="formal-requirements">
+              {requirements.formal.map((rule, index) => <li key={index}>{rule}</li>)}
+            </ul>
+          </section>
+        )}
+        {requirements?.funding && <><h3>Hur mycket kan ni söka?</h3><p>{requirements.funding}</p></>}
         <h3>Om utlysningen</h3>
-        <p className="details-description">{opportunity.description?.trim() || 'Källan har ingen beskrivning.'}</p>
+        <p className="details-description">{opportunity.description?.trim() || requirements?.scope || 'Källan har ingen beskrivning.'}</p>
         {opportunity.reasonForMatch && (
           <>
             <h3>Matchningsmotivering</h3>
@@ -118,6 +154,11 @@ async function fetchOpportunities(signal?: AbortSignal): Promise<Opportunity[]> 
 }
 
 export default function Home() {
+  return <AccessGate>{lock => <Portal lock={lock} />}</AccessGate>;
+}
+
+function Portal({ lock }: { lock: () => void }) {
+  const [tab, setTab] = useState<'inbox' | 'sources'>('inbox');
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -180,7 +221,13 @@ export default function Home() {
               </span>
               3D Interactive
             </span>
-            <span className="masthead-label">Finansieringsbevakning</span>
+            <nav className="portal-nav" aria-label="Funding Radar">
+              <button type="button" aria-current={tab === 'inbox' ? 'page' : undefined}
+                onClick={() => setTab('inbox')}>Inkorg</button>
+              <button type="button" aria-current={tab === 'sources' ? 'page' : undefined}
+                onClick={() => setTab('sources')}>Källor</button>
+              <button type="button" onClick={lock}>Lås</button>
+            </nav>
           </div>
           <div className="hero-content">
             <h1>Funding Radar<span className="brand-dot" aria-hidden="true" /></h1>
@@ -189,7 +236,8 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="shell inbox">
+      {tab === 'sources' && <Sources />}
+      <main className="shell inbox" hidden={tab !== 'inbox'}>
         <section aria-labelledby="inbox-title">
           <div className="section-heading">
             <h2 id="inbox-title">Inkorg</h2>

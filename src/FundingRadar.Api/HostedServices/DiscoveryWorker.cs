@@ -75,6 +75,9 @@ public class DiscoveryWorker(
             var matchingService = scope.ServiceProvider.GetRequiredService<MatchingService>();
 
             await db.Database.EnsureCreatedAsync(cancellationToken);
+            await scope.ServiceProvider.GetRequiredService<SourceCatalog>().EnsureAsync(cancellationToken);
+            if (!await db.FundingSources.AnyAsync(source => source.Active && source.Kind == "vinnova", cancellationToken))
+                return true;
             if (!await db.CompanyProfiles.AnyAsync(cancellationToken))
             {
                 db.CompanyProfiles.Add(new CompanyProfile

@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using FundingRadar.Infrastructure.Data;
 using FundingRadar.Core.Models;
 using FundingRadar.Api.HostedServices;
+using FundingRadar.Api.Services;
 
 namespace FundingRadar.Api.Controllers;
 
@@ -50,5 +51,14 @@ public class OpportunitiesController : ControllerBase
 
         var liveImportSucceeded = await run.WaitAsync(cancellationToken);
         return Ok(new { liveImportSucceeded });
+    }
+
+    [HttpGet("{id:long}/requirements")]
+    public async Task<IActionResult> Requirements(long id, [FromServices] VinnovaRequirements requirements,
+        CancellationToken cancellationToken)
+    {
+        var op = await PublishedOpportunities.SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (op == null) return NotFound();
+        return Ok(await requirements.LoadAsync(op.SourceUrl, cancellationToken));
     }
 }

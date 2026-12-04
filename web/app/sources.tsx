@@ -1,0 +1,100 @@
+'use client';
+
+import { FormEvent, useEffect, useState } from 'react';
+
+interface FundingSource {
+  id: number;
+  name: string;
+  url: string;
+  kind: string;
+}
+
+async function listSources(signal?: AbortSignal): Promise<FundingSource[]> {
+  const response = await fetch('/api/sources', { cache: 'no-store', signal });
+  if (!response.ok) throw new Error('Källorna kunde inte hämtas.');
+  return response.json();
+}
+
+export function Sources() {
+  const [sources, setSources] = useState<FundingSource[] | null>(null);
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listSources(controller.signal).then(setSources).catch(() => {
+      if (!controller.signal.aborted) setMessage('Källorna kunde inte hämtas.');
+    });
+    return () => controller.abort();
+  }, []);
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setMessage('');
+    try {
+      const response = await fetch('/api/sources', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, url }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.message ?? 'Källan kunde inte läggas till.');
+      }
+      setSources(await listSources());
+      setName('');
+      setUrl('');
+      setMessage('Källan har lagts till.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Källan kunde inte läggas till.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function remove(source: FundingSource) {
+    setPending(true);
+    setMessage('');
+    try {
+      const response = await fetch('/api/sources/' + source.id, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Källan kunde inte tas bort.');
+      setSources(await listSources());
+      setMessage(source.name + ' har tagits bort.');
+    } catch {
+      setMessage('Källan kunde inte tas bort.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <main className="shell inbox">
+      <div className="section-heading"><h2>Källor</h2></div>
+      <form className="notice source-form" onSubmit={add}>
+        <label>Namn<input value={name} onChange={event => setName(event.target.value)} maxLength={120} required /></label>
+        <label>Webbadress<input type="url" value={url} onChange={event => setUrl(event.target.value)}
+          placeholder="https://…" maxLength={2048} required /></label>
+        <button type="submit" className="refresh-button" disabled={pending}>Lägg till källa</button>
+      </form>
+      <p className="refresh-message" role="status">{message}</p>
+      {sources?.length === 0 && <p className="notice">Det finns inga sparade källor.</p>}
+      {sources && sources.length > 0 && (
+        <ul className="notice source-list">
+          {sources.map(source => (
+            <li key={source.id}>
+              <div>
+                <a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a>
+                <span>{source.kind === 'vinnova' ? 'Automatisk bevakning' : 'Sparad länk'}</span>
+              </div>
+              <button type="button" className="refresh-button" disabled={pending}
+                aria-label={'Ta bort ' + source.name} onClick={() => remove(source)}>Ta bort</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
+  );
+}
