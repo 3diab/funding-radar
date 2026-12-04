@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FundingRadar.Infrastructure.Data;
 using FundingRadar.Core.Models;
+using FundingRadar.Api.HostedServices;
 
 namespace FundingRadar.Api.Controllers;
 
@@ -37,5 +39,16 @@ public class OpportunitiesController : ControllerBase
         var op = await PublishedOpportunities.SingleOrDefaultAsync(o => o.Id == id);
         if (op == null) return NotFound();
         return Ok(op);
+    }
+
+    [HttpPost("refresh")]
+    public async Task<IActionResult> Refresh([FromServices] DiscoveryWorker worker, CancellationToken cancellationToken)
+    {
+        var run = worker.RequestRefresh();
+        if (run == null)
+            return StatusCode(429);
+
+        var liveImportSucceeded = await run.WaitAsync(cancellationToken);
+        return Ok(new { liveImportSucceeded });
     }
 }

@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,62 +13,91 @@ using FundingRadar.Api.Services;
 
 namespace FundingRadar.Api.HostedServices;
 
-public class DiscoveryWorker : BackgroundService
+public class DiscoveryWorker(
+    ILogger<DiscoveryWorker> logger,
+    IServiceScopeFactory scopeFactory,
+    IHostApplicationLifetime lifetime) : BackgroundService
 {
-    private readonly ILogger<DiscoveryWorker> _logger;
-    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly object _runLock = new();
+    private Task<bool>? _activeRun;
+    private DateTimeOffset _nextManualRun;
 
-    public DiscoveryWorker(ILogger<DiscoveryWorker> logger, IServiceScopeFactory scopeFactory)
+    public Task<bool>? RequestRefresh()
     {
-        _logger = logger;
-        _scopeFactory = scopeFactory;
+        lock (_runLock)
+        {
+            if (_activeRun is { IsCompleted: false })
+                return _activeRun;
+
+            var now = DateTimeOffset.UtcNow;
+            if (now < _nextManualRun)
+                return null;
+
+            _nextManualRun = now.AddSeconds(30);
+            return _activeRun = RunDiscoveryAsync(lifetime.ApplicationStopping);
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var retryDelay = TimeSpan.FromMinutes(5);
-            try
+            Task<bool> run;
+            lock (_runLock)
             {
-                await using var scope = _scopeFactory.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var importer = scope.ServiceProvider.GetRequiredService<VinnovaImporter>();
-                var matchingService = scope.ServiceProvider.GetRequiredService<MatchingService>();
+                if (_activeRun is not { IsCompleted: false })
+                    _activeRun = RunDiscoveryAsync(lifetime.ApplicationStopping);
+                run = _activeRun;
+            }
 
-                await db.Database.EnsureCreatedAsync(stoppingToken);
-                if (!await db.CompanyProfiles.AnyAsync(stoppingToken))
+            var live = await run.WaitAsync(stoppingToken);
+            var delay = TimeSpan.FromMinutes(5);
+            if (live)
+            {
+                var now = DateTime.Now;
+                var nextRun = now.Date.AddHours(5);
+                if (nextRun <= now)
+                    nextRun = nextRun.AddDays(1);
+                delay = nextRun - now;
+            }
+
+            await Task.Delay(delay, stoppingToken);
+        }
+    }
+
+    private async Task<bool> RunDiscoveryAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var importer = scope.ServiceProvider.GetRequiredService<VinnovaImporter>();
+            var matchingService = scope.ServiceProvider.GetRequiredService<MatchingService>();
+
+            await db.Database.EnsureCreatedAsync(cancellationToken);
+            if (!await db.CompanyProfiles.AnyAsync(cancellationToken))
+            {
+                db.CompanyProfiles.Add(new CompanyProfile
                 {
-                    db.CompanyProfiles.Add(new CompanyProfile
-                    {
-                        CompanyName = "3D Interactive Stockholm AB",
-                        Keywords = "Gaussian Splatting; Gaming; Spelutveckling; 3D; Immersive; Unity; Unreal Engine; AR; VR; MR; Digital Twin; Photogrammetry; Point Cloud; Real-time rendering; Spatial computing; Nackademin; Tecosa; Global Game Jam; Industrial Simulation; Training Simulation; Geospatial 3D; BIM",
-                        Description = "Vi utvecklar 3D-lösningar, spel och immersive tech för industri och utbildning."
-                    });
-                    await db.SaveChangesAsync(stoppingToken);
-                }
-
-                var liveImportSucceeded = await importer.ImportAsync(stoppingToken);
-                await matchingService.UpdateMatchesAsync();
-                if (liveImportSucceeded)
-                {
-                    var now = DateTime.Now;
-                    var nextRun = now.Date.AddHours(5);
-                    if (nextRun <= now)
-                        nextRun = nextRun.AddDays(1);
-                    retryDelay = nextRun - now;
-                }
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Uppdatering misslyckades. Försöker igen om fem minuter.");
+                    CompanyName = "3D Interactive Stockholm AB",
+                    Keywords = "Gaussian Splatting; Gaming; Spelutveckling; 3D; Immersive; Unity; Unreal Engine; AR; VR; MR; Digital Twin; Photogrammetry; Point Cloud; Real-time rendering; Spatial computing; Nackademin; Tecosa; Global Game Jam; Industrial Simulation; Training Simulation; Geospatial 3D; BIM",
+                    Description = "Vi utvecklar 3D-lösningar, spel och immersive tech för industri och utbildning."
+                });
+                await db.SaveChangesAsync(cancellationToken);
             }
 
-            await Task.Delay(retryDelay, stoppingToken);
+            var live = await importer.ImportAsync(cancellationToken);
+            await matchingService.UpdateMatchesAsync(cancellationToken);
+            return live;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Sökningen efter utlysningar misslyckades.");
+            return false;
         }
     }
 }

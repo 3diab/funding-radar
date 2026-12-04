@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { vinnovaPage } from './vinnova-links';
 
 interface Opportunity {
   id: number;
@@ -53,6 +54,7 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
   const dialog = useRef<HTMLDialogElement>(null);
   const source = sourceLink(opportunity.sourceUrl);
   const isVinnovaData = source?.hostname === 'data.vinnova.se';
+  const publicPage = isVinnovaData ? vinnovaPage(source) : source?.href;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -90,10 +92,16 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
             <p>{opportunity.reasonForMatch}</p>
           </>
         )}
-        {source && (
-          <a className="details-link" href={source.href} target="_blank" rel="noopener noreferrer">
-            {isVinnovaData ? 'Öppna Vinnovas källpost (JSON)' : 'Öppna utlysningen hos källan'}
+        {publicPage && (
+          <a className="details-link" href={publicPage} target="_blank" rel="noopener noreferrer">
+            {isVinnovaData ? 'Öppna hos Vinnova' : 'Öppna utlysningen hos källan'}
             <span aria-hidden="true"> ↗</span>
+          </a>
+        )}
+        {isVinnovaData && !publicPage && (
+          <a className="details-link" href="https://www.vinnova.se/sok-finansiering/hitta-finansiering/"
+            target="_blank" rel="noopener noreferrer">
+            Hitta utlysningen hos Vinnova <span aria-hidden="true">↗</span>
           </a>
         )}
       </div>
@@ -101,25 +109,28 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
   );
 }
 
+async function fetchOpportunities(signal?: AbortSignal): Promise<Opportunity[]> {
+  const response = await fetch('/api/opportunities', { cache: 'no-store', signal });
+  if (!response.ok) throw new Error('Opportunity request failed');
+  const data = await response.json();
+  if (!Array.isArray(data)) throw new Error('Invalid opportunity response');
+  return data;
+}
+
 export default function Home() {
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Opportunity | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMessage, setRefreshMessage] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
 
     async function loadOpportunities() {
       try {
-        const response = await fetch('/api/opportunities', {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error('Opportunity request failed');
-        const data = await response.json();
-        if (!Array.isArray(data)) throw new Error('Invalid opportunity response');
-        setOpportunities(data);
+        setOpportunities(await fetchOpportunities(controller.signal));
       } catch {
         if (!controller.signal.aborted) setError(true);
       }
@@ -134,12 +145,41 @@ export default function Home() {
     setAttempt(previous => previous + 1);
   }
 
+  async function refresh() {
+    setRefreshing(true);
+    setRefreshMessage('');
+    try {
+      const response = await fetch('/api/opportunities/refresh', { method: 'POST' });
+      if (response.status === 429) {
+        setRefreshMessage('En sökning startades nyss. Försök igen om en stund.');
+        return;
+      }
+      if (!response.ok) throw new Error('Refresh failed');
+      const { liveImportSucceeded } = await response.json();
+      setOpportunities(await fetchOpportunities());
+      setError(false);
+      setRefreshMessage(liveImportSucceeded
+        ? 'Sökningen är klar. Inkorgen har uppdaterats.'
+        : 'Ny data kunde inte hämtas. Inkorgen visar de sparade utlysningarna.');
+    } catch {
+      setRefreshMessage('Uppdateringen kunde inte slutföras. Försök igen.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   return (
     <>
       <header className="hero">
         <div className="shell">
           <div className="masthead">
-            <span className="company">3D Interactive</span>
+            <span className="company">
+              <span className="company-symbol">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/3di-logo-symbol-grafit.svg" alt="" width="34" height="23" />
+              </span>
+              3D Interactive
+            </span>
             <span className="masthead-label">Finansieringsbevakning</span>
           </div>
           <div className="hero-content">
@@ -153,12 +193,19 @@ export default function Home() {
         <section aria-labelledby="inbox-title">
           <div className="section-heading">
             <h2 id="inbox-title">Inkorg</h2>
-            {opportunities && (
-              <span className="count">
-                {opportunities.length} {opportunities.length === 1 ? 'utlysning' : 'utlysningar'}
-              </span>
-            )}
+            <div className="inbox-actions">
+              {opportunities && (
+                <span className="count">
+                  {opportunities.length} {opportunities.length === 1 ? 'utlysning' : 'utlysningar'}
+                </span>
+              )}
+              <button type="button" className="refresh-button" onClick={refresh}
+                disabled={refreshing || (!opportunities && !error)}>
+                <span aria-hidden="true">↻</span> {refreshing ? 'Söker…' : 'Uppdatera'}
+              </button>
+            </div>
           </div>
+          <div className="refresh-message" role="status">{refreshMessage}</div>
 
           {error ? (
             <div className="notice" role="alert">

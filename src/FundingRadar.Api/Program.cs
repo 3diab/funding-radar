@@ -21,7 +21,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 // Bakgrundstjänst för att hitta utlysningar
-builder.Services.AddHostedService<DiscoveryWorker>();
+builder.Services.AddSingleton<DiscoveryWorker>();
+builder.Services.AddHostedService(services => services.GetRequiredService<DiscoveryWorker>());
 builder.Services.AddHttpClient<VinnovaImporter>(client =>
 {
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -11,13 +12,13 @@ public class MatchingService
 
     public MatchingService(AppDbContext db) => _db = db;
 
-    public async Task UpdateMatchesAsync()
+    public async Task UpdateMatchesAsync(CancellationToken cancellationToken)
     {
-        var profile = await _db.CompanyProfiles.FirstOrDefaultAsync();
+        var profile = await _db.CompanyProfiles.FirstOrDefaultAsync(cancellationToken);
         if (profile == null) return;
 
         var keywords = profile.Keywords.ToLower().Split([';', ','], StringSplitOptions.RemoveEmptyEntries);
-        var opportunities = await _db.Opportunities.ToListAsync();
+        var opportunities = await _db.Opportunities.ToListAsync(cancellationToken);
 
         foreach (var opp in opportunities)
         {
@@ -43,6 +44,6 @@ public class MatchingService
             opp.ReasonForMatch = matches > 0 ? $"Matchade {matches} nyckelord." : "Låg prioritet.";
         }
 
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(cancellationToken);
     }
 }

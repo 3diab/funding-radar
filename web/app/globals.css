@@ -402,3 +402,58 @@ time,
   color: #b4470f;
   font-weight: 600;
 }
+
+.company {
+  display: inline-flex;
+  align-items: center;
+  gap: .625rem;
+}
+
+.company-symbol {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2rem;
+  background: var(--papper);
+  border-radius: .25rem;
+}
+
+.company-symbol img {
+  display: block;
+}
+
+.inbox-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+
+.refresh-button {
+  padding: .375rem .75rem;
+  border: 1px solid var(--fjord);
+  border-radius: .25rem;
+  background: var(--papper);
+  color: var(--fjord);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.refresh-button:hover:not(:disabled) {
+  background: var(--dis);
+}
+
+.refresh-button:focus-visible {
+  outline: 2px solid var(--fjord);
+  outline-offset: 3px;
+}
+
+.refresh-button:disabled {
+  opacity: .7;
+  cursor: default;
+}
+
+.refresh-message:not(:empty) {
+  margin-bottom: 1rem;
+  color: var(--fjord);
+}
