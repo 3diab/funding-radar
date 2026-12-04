@@ -1,3 +1,270 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+:root {
+  color-scheme: light;
+  --fjord: #1f4e5a;
+  --papper: #ffffff;
+  --grafit: #1e222a;
+  --signalorange: #f7931e;
+  --kalk: #f1f0eb;
+  --dis: #dde7e6;
+  --sten: #5e5b55;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--kalk);
+  color: var(--grafit);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+button {
+  font: inherit;
+}
+
+.shell {
+  width: min(100% - 5rem, 76rem);
+  margin-inline: auto;
+}
+
+.hero {
+  background: var(--fjord);
+  color: var(--papper);
+}
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  min-height: 4.25rem;
+  padding-block: .75rem;
+  border-bottom: 1px solid rgb(255 255 255 / 27%);
+}
+
+.company {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.masthead-label {
+  color: var(--dis);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.hero-content {
+  padding-block: clamp(2.5rem, 6vw, 5rem);
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: clamp(2.75rem, 7vw, 5.25rem);
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.brand-dot {
+  display: inline-block;
+  width: .13em;
+  height: .13em;
+  margin-inline-start: .075em;
+  border-radius: 50%;
+  background: var(--signalorange);
+}
+
+.hero p {
+  margin: .875rem 0 0;
+  color: var(--dis);
+  font-size: clamp(1rem, 2vw, 1.25rem);
+}
+
+.inbox {
+  padding-block: 2rem 4rem;
+}
+
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.section-heading h2 {
+  margin: 0;
+  color: var(--fjord);
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+
+.count {
+  color: var(--sten);
+  font-size: .9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.opportunity-list,
+.notice {
+  border: 1px solid var(--dis);
+  border-radius: .625rem;
+  background: var(--papper);
+}
+
+.opportunity-list {
+  overflow: hidden;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+thead {
+  background: var(--dis);
+  color: var(--fjord);
+  font-size: .875rem;
+}
+
+th,
+td {
+  padding: .875rem 1.125rem;
+}
+
+thead th {
+  font-weight: 700;
+}
+
+tbody th {
+  width: 49%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+tbody td {
+  color: var(--sten);
+  font-size: .9375rem;
+}
+
+td:nth-child(n + 3),
+thead th:nth-child(n + 3) {
+  white-space: nowrap;
+}
+
+tbody tr + tr {
+  border-top: 1px solid var(--dis);
+}
+
+time,
+.score {
+  font-variant-numeric: tabular-nums;
+}
+
+.score {
+  color: var(--fjord);
+  font-weight: 600;
+}
+
+.status {
+  display: inline-block;
+  padding: .2rem .625rem;
+  border-radius: 1rem;
+  background: var(--dis);
+  color: var(--fjord);
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.mobile-label {
+  display: none;
+}
+
+.notice {
+  margin: 0;
+  padding: 1.25rem;
+}
+
+.notice p {
+  margin: 0 0 .75rem;
+}
+
+.notice button {
+  padding: .375rem .75rem;
+  border: 1px solid var(--fjord);
+  border-radius: .25rem;
+  background: var(--papper);
+  color: var(--fjord);
+  cursor: pointer;
+}
+
+.notice button:focus-visible {
+  outline: 2px solid var(--fjord);
+  outline-offset: 3px;
+}
+
+@media (max-width: 52rem) {
+  .shell {
+    width: calc(100% - 2rem);
+  }
+
+  .opportunity-list {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  table {
+    display: block;
+    position: relative;
+  }
+
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  tbody {
+    display: grid;
+    gap: .625rem;
+  }
+
+  tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem 1rem;
+    padding: 1rem;
+    border: 1px solid var(--dis);
+    border-radius: .625rem;
+    background: var(--papper);
+  }
+
+  tbody th {
+    grid-column: 1 / -1;
+    width: auto;
+    padding: 0;
+    font-size: 1.0625rem;
+  }
+
+  tbody td {
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-label {
+    display: block;
+    color: var(--fjord);
+    font-size: .75rem;
+    font-weight: 700;
+  }
+}

@@ -1,32 +1,23 @@
-import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
-import './globals.css'
+import type { Metadata } from 'next';
+import localFont from 'next/font/local';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Funding Radar',
-  description: 'Hitta nästa steg för din forskning',
-}
+  title: 'Funding Radar | 3D Interactive',
+  description: 'Bevakning av utlysningar inom forskning och innovation.',
+};
 
-export interface Opportunity {
-  id: number;
-  title: string;
-  description: string;
-  sourceName: string;
-  deadline: string;
-  matchScore: number;
-  status: string;
-}
+const albertSans = localFont({
+  src: './fonts/AlbertSans.ttf',
+  display: 'swap',
+  weight: '100 900',
+  fallback: ['Arial'],
+});
 
-const inter = Inter({ subsets: ['latin'] })
-
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="sv">
-      <body className={inter.className}>{children}</body>
+      <body className={albertSans.className}>{children}</body>
     </html>
-  )
+  );
 }
