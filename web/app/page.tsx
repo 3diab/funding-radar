@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface Opportunity {
   id: number;
   title: string;
   sourceName: string;
+  sourceUrl: string;
+  description: string;
   deadline: string | null;
   matchScore: number | null;
+  reasonForMatch: string | null;
   status: string;
 }
 
@@ -24,10 +27,85 @@ const statuses: Record<string, string> = {
   Skip: 'Avstå',
 };
 
+function Deadline({ value, withTime = false }: { value: string | null; withTime?: boolean }) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return <>–</>;
+
+  const time = withTime ? date.toLocaleTimeString('sv-SE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Stockholm',
+  }) : null;
+
+  return <time dateTime={date.toISOString()}>{deadlineFormat.format(date)}{time && ` kl. ${time}`}</time>;
+}
+
+function sourceLink(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const source = sourceLink(opportunity.sourceUrl);
+  const isVinnovaData = source?.hostname === 'data.vinnova.se';
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  return (
+    <dialog ref={dialog} className="opportunity-details" aria-labelledby="opportunity-title" onClose={onClose}>
+      <header className="details-heading">
+        <span className="details-source">{opportunity.sourceName}</span>
+        <button type="button" className="details-close" autoFocus onClick={() => dialog.current?.close()}>
+          Stäng
+        </button>
+        <h2 id="opportunity-title">{opportunity.title}</h2>
+      </header>
+      <div className="details-body">
+        <dl className="details-facts">
+          <div>
+            <dt>Sista ansökningsdag</dt>
+            <dd><Deadline value={opportunity.deadline} withTime /></dd>
+          </div>
+          <div>
+            <dt>Matchning</dt>
+            <dd>{opportunity.matchScore === null ? '–' : `${Math.round(opportunity.matchScore)} %`}</dd>
+          </div>
+          <div>
+            <dt>Status</dt>
+            <dd>{statuses[opportunity.status] ?? opportunity.status}</dd>
+          </div>
+        </dl>
+        <h3>Om utlysningen</h3>
+        <p className="details-description">{opportunity.description?.trim() || 'Källan har ingen beskrivning.'}</p>
+        {opportunity.reasonForMatch && (
+          <>
+            <h3>Matchningsmotivering</h3>
+            <p>{opportunity.reasonForMatch}</p>
+          </>
+        )}
+        {source && (
+          <a className="details-link" href={source.href} target="_blank" rel="noopener noreferrer">
+            {isVinnovaData ? 'Öppna Vinnovas källpost (JSON)' : 'Öppna utlysningen hos källan'}
+            <span aria-hidden="true"> ↗</span>
+          </a>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
 export default function Home() {
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [selected, setSelected] = useState<Opportunity | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,21 +183,26 @@ export default function Home() {
                 </thead>
                 <tbody role="rowgroup">
                   {opportunities.map(opportunity => {
-                    const deadline = opportunity.deadline ? new Date(opportunity.deadline) : null;
                     const score = opportunity.matchScore;
 
                     return (
-                      <tr key={opportunity.id} role="row">
-                        <th scope="row" role="rowheader">{opportunity.title}</th>
+                      <tr className="opportunity-row" key={opportunity.id} role="row" onClick={event => {
+                        event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
+                        setSelected(opportunity);
+                      }}>
+                        <th scope="row" role="rowheader">
+                          <button type="button" className="opportunity-open" aria-haspopup="dialog">
+                            <span>{opportunity.title}</span>
+                            <span aria-hidden="true" className="opportunity-arrow">→</span>
+                          </button>
+                        </th>
                         <td role="cell">
                           <span className="mobile-label" aria-hidden="true">Källa</span>
                           {opportunity.sourceName}
                         </td>
                         <td role="cell">
                           <span className="mobile-label" aria-hidden="true">Sista ansökningsdag</span>
-                          {deadline && !Number.isNaN(deadline.getTime()) ? (
-                            <time dateTime={deadline.toISOString()}>{deadlineFormat.format(deadline)}</time>
-                          ) : '–'}
+                          <Deadline value={opportunity.deadline} />
                         </td>
                         <td role="cell">
                           <span className="mobile-label" aria-hidden="true">Matchning</span>
@@ -138,6 +221,7 @@ export default function Home() {
           )}
         </section>
       </main>
+      {selected && <OpportunityDetails opportunity={selected} onClose={() => setSelected(null)} />}
     </>
   );
 }
