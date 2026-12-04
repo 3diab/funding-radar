@@ -411,7 +411,7 @@ function Portal({ lock }: { lock: () => void }) {
   const [refreshMessage, setRefreshMessage] = useState('');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
   const [programme, setProgramme] = useState('');
-  const [statusFilter, setStatusFilter] = useState<OpportunityStatus | 'Active' | 'All'>('Active');
+  const [statusFilter, setStatusFilter] = useState<OpportunityStatus | 'All'>('All');
   const sortBy = (key: string) => setSort(prev =>
     prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' });
 
@@ -419,7 +419,7 @@ function Portal({ lock }: { lock: () => void }) {
   const visible = (opportunities ?? []).filter(item => {
     const status = workflowStatus(item.status);
     return (!programme || fundingProgramme(item) === programme) &&
-      (statusFilter === 'All' || (statusFilter === 'Active' ? status !== 'Skip' : status === statusFilter));
+      (statusFilter === 'All' || status === statusFilter);
   });
   const matched = sortOpportunities(visible.filter(item => item.matchScore !== 0), sort.key, sort.dir);
   const unmatched = sortOpportunities(visible.filter(item => item.matchScore === 0), sort.key, sort.dir);
@@ -536,11 +536,10 @@ function Portal({ lock }: { lock: () => void }) {
                 <select className="refresh-button" aria-label="Filtrera på status"
                   value={statusFilter} onChange={event => {
                     const value = event.target.value;
-                    setStatusFilter(value === 'Active' || value === 'All' ? value : workflowStatus(value));
+                    setStatusFilter(value === 'All' ? value : workflowStatus(value));
                   }}>
-                  <option value="Active">Aktiva utlysningar</option>
-                  {statusOptions.map(status => <option key={status} value={status}>{statuses[status]}</option>)}
                   <option value="All">Alla statusar</option>
+                  {statusOptions.map(status => <option key={status} value={status}>{statuses[status]}</option>)}
                 </select>
               )}
               <button type="button" className="refresh-button" onClick={refresh}

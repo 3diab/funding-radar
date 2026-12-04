@@ -15,6 +15,7 @@ namespace FundingRadar.Api.Controllers;
 [Route("api/opportunities")]
 public class OpportunitiesController : ControllerBase
 {
+    private static readonly TimeZoneInfo Stockholm = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm");
     private readonly AppDbContext _db;
 
     public OpportunitiesController(AppDbContext db) => _db = db;
@@ -27,10 +28,18 @@ public class OpportunitiesController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var opportunities = await PublishedOpportunities
+        var opportunities = await WithOpenDeadline(PublishedOpportunities, DateTime.UtcNow)
             .OrderByDescending(o => o.MatchScore ?? 0)
             .ToListAsync();
         return Ok(opportunities);
+    }
+
+    internal static IQueryable<Opportunity> WithOpenDeadline(IQueryable<Opportunity> opportunities, DateTime utcNow)
+    {
+        // Date-only deadlines are stored as UTC midnight for their calendar date.
+        var today = DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(utcNow, Stockholm).Date, DateTimeKind.Utc);
+        return opportunities.Where(o => o.Deadline == null ||
+            (o.DeadlineDateOnly ? o.Deadline >= today : o.Deadline > utcNow));
     }
 
     [HttpGet("{id}")]
