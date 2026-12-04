@@ -15,6 +15,7 @@ export function Digest() {
   const [settings, setSettings] = useState<DigestSettings | null>(null);
   const [email, setEmail] = useState('');
   const [pending, setPending] = useState(false);
+  const [sending, setSending] = useState(false);
   const [message, setMessage] = useState('');
 
   useEffect(() => {
@@ -48,6 +49,19 @@ export function Digest() {
     } finally { setPending(false); }
   }
 
+  async function sendTest() {
+    setSending(true);
+    setMessage('');
+    try {
+      const response = await fetch('/api/digest/send', { method: 'POST' });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? 'Testutskicket kunde inte skickas.');
+      setMessage(data.message ?? 'Testutskick skickat!');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Testutskick misslyckades.');
+    } finally { setSending(false); }
+  }
+
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void save('POST');
@@ -62,6 +76,12 @@ export function Digest() {
             dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Stockholm',
           }).format(new Date(settings.nextSend))}.</p>
         : <p className="notice">Utskicken väntar på att en avsändare konfigureras. Mottagare kan sparas redan nu.</p>)}
+      {settings?.configured && (
+        <button className="refresh-button" disabled={sending || !settings?.recipients?.length}
+          onClick={sendTest}>
+          {sending ? 'Skickar...' : 'Testutskick'}
+        </button>
+      )}
       <form className="notice single-field-form" onSubmit={add}>
         <label>E-postadress<input type="email" value={email} onChange={event => setEmail(event.target.value)}
           maxLength={254} required /></label>
