@@ -8,15 +8,13 @@ export function Keywords({ onChanged }: { onChanged: () => void }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
 
+  async function refresh() {
+    const response = await fetch('/api/keywords');
+    setKeywords(await response.json());
+  }
+
   useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/keywords', { signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error();
-      setKeywords(await response.json());
-    }).catch(() => {
-      if (!controller.signal.aborted) setMessage('Nyckelorden kunde inte hämtas.');
-    });
-    return () => controller.abort();
+    refresh();
   }, []);
 
   async function add(event: FormEvent<HTMLFormElement>) {
@@ -40,6 +38,21 @@ export function Keywords({ onChanged }: { onChanged: () => void }) {
     } finally { setPending(false); }
   }
 
+  async function remove(word: string) {
+    setPending(true);
+    setMessage('');
+    try {
+      const response = await fetch(`/api/keywords?keyword=${encodeURIComponent(word)}`, { method: 'DELETE' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message ?? 'Nyckelordet kunde inte tas bort.');
+      setKeywords(data);
+      setMessage('"${word}" har tagits bort.');
+      onChanged();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Nyckelordet kunde inte tas bort.');
+    } finally { setPending(false); }
+  }
+
   return (
     <section className="settings-section" aria-labelledby="keyword-title">
       <div className="section-heading"><h2 id="keyword-title">Matchningsord</h2></div>
@@ -51,7 +64,18 @@ export function Keywords({ onChanged }: { onChanged: () => void }) {
       <p className="refresh-message" role="status">{message}</p>
       {keywords && (
         <ul className="keyword-list" aria-label="Aktiva matchningsord">
-          {keywords.map(word => <li key={word}>{word}</li>)}
+          {keywords.map(word => (
+            <li key={word}>
+              {word}
+              <button
+                type="button"
+                className="remove-keyword-btn"
+                onClick={() => remove(word)}
+                title="Ta bort nyckelord"
+                aria-label={`Ta bort ${word}`}
+              >×</button>
+            </li>
+          ))}
         </ul>
       )}
     </section>

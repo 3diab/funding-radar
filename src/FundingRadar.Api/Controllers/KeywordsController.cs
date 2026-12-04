@@ -27,5 +27,16 @@ public class KeywordsController(MatchingService matching) : ControllerBase
         return Ok(await matching.GetKeywordsAsync(cancellationToken));
     }
 
+    [HttpDelete]
+    public async Task<IActionResult> Remove([FromQuery] string keyword, CancellationToken cancellationToken)
+    {
+        var trimmed = keyword?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return BadRequest(new { message = "Ange ett nyckelord att ta bort." });
+        if (!await matching.RemoveKeywordAsync(trimmed, cancellationToken))
+            return NotFound(new { message = "Nyckelordet hittades inte." });
+        return Ok(await matching.GetKeywordsAsync(cancellationToken));
+    }
+
     public sealed record AddKeyword(string? Keyword);
 }

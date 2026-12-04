@@ -92,6 +92,24 @@ public class MatchingService(AppDbContext db)
         return true;
     }
 
+    public async Task<bool> RemoveKeywordAsync(string keyword, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockMatchingAsync(cancellationToken);
+        var profile = await ProfileAsync(cancellationToken);
+        if (profile == null) return false;
+
+        var current = Keywords(profile);
+        if (!current.Contains(keyword, StringComparer.OrdinalIgnoreCase)) return false;
+
+        profile.Keywords = string.Join("; ", current
+            .Where(k => !string.Equals(k, keyword, StringComparison.OrdinalIgnoreCase))
+            .Select(k => k.Trim()));
+        await UpdateAsync(Keywords(profile), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
     public async Task UpdateMatchesAsync(CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

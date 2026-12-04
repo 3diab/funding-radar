@@ -607,5 +607,33 @@ time,
   padding: .5rem .625rem;
 }
 .keyword-list { display: flex; flex-wrap: wrap; list-style: none; padding: 0; gap: .5rem; }
-.keyword-list li { padding: .25rem .625rem; border-radius: .375rem; background: var(--dis); color: var(--fjord); }
+.keyword-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  padding: .25rem .625rem;
+  border-radius: .375rem;
+  background: var(--dis);
+  color: var(--fjord);
+}
+.remove-keyword-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sten);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.remove-keyword-btn:hover {
+  background: var(--fjord);
+  color: var(--papper);
+}
 .source-list .recipient-address { color: var(--grafit); overflow-wrap: anywhere; min-width: 0; }
