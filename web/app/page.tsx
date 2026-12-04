@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { vinnovaPage } from './vinnova-links';
 import { AccessGate } from './access-gate';
 import { Sources } from './sources';
@@ -54,6 +55,7 @@ function sourceLink(value: string) {
 
 function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const pointerStartedOnBackdrop = useRef(false);
   const [requirements, setRequirements] = useState<{
     eligibility: string | null;
     scope: string | null;
@@ -81,8 +83,25 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
     return () => controller.abort();
   }, [opportunity.id]);
 
+  function isBackdrop(event: MouseEvent<HTMLDialogElement>) {
+    if (event.target !== event.currentTarget) return false;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return event.clientX < bounds.left || event.clientX >= bounds.right ||
+      event.clientY < bounds.top || event.clientY >= bounds.bottom;
+  }
+
   return (
-    <dialog ref={dialog} className="opportunity-details" aria-labelledby="opportunity-title" onClose={onClose}>
+    <dialog
+      ref={dialog}
+      className="opportunity-details"
+      aria-labelledby="opportunity-title"
+      onClose={onClose}
+      onPointerDown={event => { pointerStartedOnBackdrop.current = isBackdrop(event); }}
+      onClick={event => {
+        if (pointerStartedOnBackdrop.current && isBackdrop(event)) event.currentTarget.close();
+        pointerStartedOnBackdrop.current = false;
+      }}
+    >
       <header className="details-heading">
         <span className="details-source">{opportunity.sourceName}</span>
         <button type="button" className="details-close" autoFocus onClick={() => dialog.current?.close()}>
