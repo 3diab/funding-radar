@@ -141,6 +141,31 @@ thead th {
   font-weight: 700;
 }
 
+th button.sort-btn {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: inherit;
+  padding: 0;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+th button.sort-btn:hover {
+  text-decoration: underline;
+}
+
+th button.sort-btn:focus-visible {
+  outline: 2px solid var(--ljus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 tbody th {
   width: 49%;
   font-weight: 600;

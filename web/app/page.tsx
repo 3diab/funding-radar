@@ -217,21 +217,36 @@ async function fetchOpportunities(signal?: AbortSignal): Promise<Opportunity[]> 
   return data;
 }
 
-function OpportunityTable({ opportunities, label, onSelect }: {
+function OpportunityTable({ opportunities, label, onSelect, sort, onSort }: {
   opportunities: Opportunity[];
   label: string;
   onSelect: (opportunity: Opportunity) => void;
+  sort: { key: string; dir: 'asc' | 'desc' };
+  onSort: (key: string) => void;
 }) {
+  function dirArrow(key: string) {
+    if (sort.key !== key) return <span aria-hidden="true">⇅</span>;
+    return <span aria-hidden="true">{sort.dir === 'asc' ? '↑' : '↓'}</span>;
+  }
+
   return (
     <div className="opportunity-list">
       <table aria-label={label} role="table">
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader">Utlysning</th>
-            <th scope="col" role="columnheader">Källa</th>
-            <th scope="col" role="columnheader">Sista ansökningsdag</th>
+            <th scope="col" role="columnheader">
+              <button type="button" className="sort-btn" onClick={() => onSort('title')} aria-sort={sort.key === 'title' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>Utlysning {dirArrow('title')}</button>
+            </th>
+            <th scope="col" role="columnheader">
+              <button type="button" className="sort-btn" onClick={() => onSort('source')} aria-sort={sort.key === 'source' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>Källa {dirArrow('source')}</button>
+            </th>
+            <th scope="col" role="columnheader">
+              <button type="button" className="sort-btn" onClick={() => onSort('deadline')} aria-sort={sort.key === 'deadline' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>Sista ansökningsdag {dirArrow('deadline')}</button>
+            </th>
             <th scope="col" role="columnheader">Finansiering</th>
-            <th scope="col" role="columnheader">Matchning</th>
+            <th scope="col" role="columnheader">
+              <button type="button" className="sort-btn" onClick={() => onSort('score')} aria-sort={sort.key === 'score' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>Matchning {dirArrow('score')}</button>
+            </th>
             <th scope="col" role="columnheader">Status</th>
           </tr>
         </thead>
@@ -286,6 +301,36 @@ export default function Home() {
   return <AccessGate>{lock => <Portal lock={lock} />}</AccessGate>;
 }
 
+function sortOpportunities(items: Opportunity[], key: string, dir: 'asc' | 'desc'): Opportunity[] {
+  const reversed = dir === 'desc' ? -1 : 1;
+  return [...items].sort((a, b) => {
+    let cmp = 0;
+    switch (key) {
+      case 'title':
+        cmp = (a.title ?? '').localeCompare(b.title ?? '', 'sv', { sensitivity: 'base' });
+        break;
+      case 'source':
+        cmp = (a.sourceName ?? '').localeCompare(b.sourceName ?? '', 'sv', { sensitivity: 'base' });
+        break;
+      case 'deadline': {
+        const da = a.deadline ? new Date(a.deadline).getTime() : Infinity;
+        const db = b.deadline ? new Date(b.deadline).getTime() : Infinity;
+        cmp = da - db;
+        break;
+      }
+      case 'score': {
+        const sa = a.matchScore ?? -1;
+        const sb = b.matchScore ?? -1;
+        cmp = sa - sb;
+        break;
+      }
+      default:
+        cmp = 0;
+    }
+    return cmp * reversed;
+  });
+}
+
 function Portal({ lock }: { lock: () => void }) {
   const [tab, setTab] = useState<'inbox' | 'sources' | 'digest'>('inbox');
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
@@ -294,8 +339,10 @@ function Portal({ lock }: { lock: () => void }) {
   const [selected, setSelected] = useState<Opportunity | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState('');
-  const matched = opportunities?.filter(item => item.matchScore !== 0) ?? [];
-  const unmatched = opportunities?.filter(item => item.matchScore === 0) ?? [];
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
+
+  const matched = opportunities ? sortOpportunities(opportunities.filter(item => item.matchScore !== 0), sort.key, sort.dir) : [];
+  const unmatched = opportunities ? sortOpportunities(opportunities.filter(item => item.matchScore === 0), sort.key, sort.dir) : [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -412,12 +459,14 @@ function Portal({ lock }: { lock: () => void }) {
           ) : (
             <>
               {matched.length > 0 ? (
-                <OpportunityTable opportunities={matched} label="Utlysningar i inkorgen" onSelect={setSelected} />
+                <OpportunityTable opportunities={matched} label="Utlysningar i inkorgen" onSelect={setSelected}
+                  sort={sort} onSort={key => setSort(prev => prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' })} />
               ) : <p className="notice">Inga utlysningar har en positiv matchning.</p>}
               {unmatched.length > 0 && (
                 <details className="unmatched">
                   <summary>Utan matchning <span>{unmatched.length} · 0 %</span></summary>
-                  <OpportunityTable opportunities={unmatched} label="Utlysningar utan matchning" onSelect={setSelected} />
+                  <OpportunityTable opportunities={unmatched} label="Utlysningar utan matchning" onSelect={setSelected}
+                    sort={sort} onSort={() => {}} />
                 </details>
               )}
             </>
