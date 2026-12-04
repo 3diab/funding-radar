@@ -411,16 +411,13 @@ function Portal({ lock }: { lock: () => void }) {
   const [refreshMessage, setRefreshMessage] = useState('');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
   const [programme, setProgramme] = useState('');
-  const [statusFilter, setStatusFilter] = useState<OpportunityStatus | 'All'>('All');
+  const [visibleStatuses, setVisibleStatuses] = useState<OpportunityStatus[]>(statusOptions);
   const sortBy = (key: string) => setSort(prev =>
     prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' });
 
   const programmes = Array.from(new Set((opportunities ?? []).map(fundingProgramme))).sort((a, b) => a.localeCompare(b, 'sv'));
-  const visible = (opportunities ?? []).filter(item => {
-    const status = workflowStatus(item.status);
-    return (!programme || fundingProgramme(item) === programme) &&
-      (statusFilter === 'All' || status === statusFilter);
-  });
+  const visible = (opportunities ?? []).filter(item =>
+    (!programme || fundingProgramme(item) === programme) && visibleStatuses.includes(workflowStatus(item.status)));
   const matched = sortOpportunities(visible.filter(item => item.matchScore !== 0), sort.key, sort.dir);
   const unmatched = sortOpportunities(visible.filter(item => item.matchScore === 0), sort.key, sort.dir);
 
@@ -533,14 +530,26 @@ function Portal({ lock }: { lock: () => void }) {
                 </select>
               )}
               {opportunities && opportunities.length > 0 && (
-                <select className="refresh-button" aria-label="Filtrera på status"
-                  value={statusFilter} onChange={event => {
-                    const value = event.target.value;
-                    setStatusFilter(value === 'All' ? value : workflowStatus(value));
-                  }}>
-                  <option value="All">Alla statusar</option>
-                  {statusOptions.map(status => <option key={status} value={status}>{statuses[status]}</option>)}
-                </select>
+                <details className="status-filter">
+                  <summary className="refresh-button">
+                    Status · {visibleStatuses.length === statusOptions.length ? 'Alla' : `${visibleStatuses.length} valda`}
+                  </summary>
+                  <fieldset className="status-filter-options" aria-label="Statusar att visa">
+                    <div className="status-filter-actions">
+                      <button type="button" onClick={() => setVisibleStatuses(statusOptions)}>Markera alla</button>
+                      <button type="button" onClick={() => setVisibleStatuses([])}>Avmarkera alla</button>
+                    </div>
+                    {statusOptions.map(status => (
+                      <label key={status}>
+                        <input type="checkbox" checked={visibleStatuses.includes(status)} onChange={event => {
+                          const checked = event.target.checked;
+                          setVisibleStatuses(current => checked ? [...current, status] : current.filter(value => value !== status));
+                        }} />
+                        {statuses[status]}
+                      </label>
+                    ))}
+                  </fieldset>
+                </details>
               )}
               <button type="button" className="refresh-button" onClick={refresh}
                 disabled={refreshing || (!opportunities && !error)}>
@@ -558,7 +567,9 @@ function Portal({ lock }: { lock: () => void }) {
           ) : opportunities === null ? (
             <p className="notice" role="status">Hämtar utlysningar…</p>
           ) : visible.length === 0 ? (
-            <p className="notice" role="status">{opportunities.length
+            <p className="notice" role="status">{visibleStatuses.length === 0 && opportunities.length > 0
+              ? 'Välj minst en status för att visa utlysningar.'
+              : opportunities.length
               ? 'Inga utlysningar matchar de valda filtren.'
               : 'Det finns inga utlysningar i inkorgen just nu.'}</p>
           ) : (

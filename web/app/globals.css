@@ -490,6 +490,53 @@ time,
   gap: .5rem 1rem;
 }
 
+.status-filter {
+  position: relative;
+}
+
+.status-filter-options {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  min-width: max-content;
+  margin: .35rem 0 0;
+  padding: .65rem;
+  border: 1px solid var(--dis);
+  border-radius: .35rem;
+  background: var(--papper);
+  box-shadow: 0 4px 14px rgb(30 34 42 / 14%);
+}
+
+.status-filter-actions, .status-filter-options label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.status-filter-actions button {
+  border: 0;
+  background: transparent;
+  color: var(--fjord);
+  text-decoration: underline;
+  cursor: pointer;
+  padding: .35rem .25rem;
+}
+
+.status-filter-options label {
+  padding: .3rem .25rem;
+  cursor: pointer;
+}
+
+.status-filter-options input {
+  accent-color: var(--fjord);
+}
+
+@media (max-width: 600px) {
+  .status-filter-options {
+    position: static;
+  }
+}
+
 .refresh-button {
   padding: .375rem .75rem;
   border: 1px solid var(--fjord);
