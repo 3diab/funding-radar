@@ -28,6 +28,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<SourceCatalog>();
 builder.Services.AddHttpClient<VinnovaRequirements>(client => client.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddHttpClient<EuropeanFundingImporter>(client => client.Timeout = TimeSpan.FromSeconds(25));
+builder.Services.AddHttpClient<EurostarsImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
     options.Cookie.Name = "__Secure-FundingRadar";
@@ -89,6 +90,8 @@ await using (var scope = app.Services.CreateAsyncScope())
           ADD COLUMN IF NOT EXISTS "FundingRate" numeric,
           ADD COLUMN IF NOT EXISTS "CoFundingRate" numeric,
           ADD COLUMN IF NOT EXISTS "FundingNote" text,
+          ADD COLUMN IF NOT EXISTS "Eligibility" text,
+          ADD COLUMN IF NOT EXISTS "SourceReference" text,
           ADD COLUMN IF NOT EXISTS "DeadlineDateOnly" boolean NOT NULL DEFAULT FALSE;
         """);
     await db.Database.ExecuteSqlRawAsync("""

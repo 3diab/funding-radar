@@ -13,6 +13,7 @@ interface FundingSource {
 const sourceKinds: Record<string, string> = {
   vinnova: 'Automatisk bevakning',
   eu: 'Automatisk bevakning',
+  eurostars: 'Automatisk bevakning',
   funding: 'Finansiering · manuell bevakning',
   loan: 'Lån · manuell bevakning',
   event: 'Hackathon eller game jam · manuell bevakning',

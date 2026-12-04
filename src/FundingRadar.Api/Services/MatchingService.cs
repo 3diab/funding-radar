@@ -2,7 +2,6 @@
 
 using System;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Core.Models;
@@ -86,7 +85,10 @@ public class MatchingService(AppDbContext db)
         var current = Keywords(profile);
         if (current.Contains(keyword, StringComparer.OrdinalIgnoreCase)) return false;
 
-        profile.Keywords = string.Join("; ", current.Append(keyword));
+        profile.Keywords = string.Join("; ", Split(profile.Keywords)
+            .Where(term => !string.Equals(term, keyword, StringComparison.OrdinalIgnoreCase)).Append(keyword));
+        profile.RemovedKeywords = string.Join("; ", Split(profile.RemovedKeywords)
+            .Where(term => !string.Equals(term, keyword, StringComparison.OrdinalIgnoreCase)));
         await UpdateAsync(Keywords(profile), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -106,13 +108,10 @@ public class MatchingService(AppDbContext db)
         var current = Keywords(profile);
         if (!current.Contains(keyword, StringComparer.OrdinalIgnoreCase)) return false;
 
-        var removed = profile.RemovedKeywords
-            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
-            .Select(r => r.Trim())
-            .Where(r => !string.Equals(r, keyword, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        removed.Add(keyword);
-        profile.RemovedKeywords = string.Join("; ", removed);
+        profile.Keywords = string.Join("; ", Split(profile.Keywords)
+            .Where(term => !string.Equals(term, keyword, StringComparison.OrdinalIgnoreCase)));
+        profile.RemovedKeywords = string.Join("; ", Split(profile.RemovedKeywords).Append(keyword)
+            .Distinct(StringComparer.OrdinalIgnoreCase));
         await UpdateAsync(Keywords(profile), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -132,17 +131,31 @@ public class MatchingService(AppDbContext db)
     private Task LockMatchingAsync(CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(823157453)", cancellationToken);
 
+    internal async Task<string[]> GetCustomSearchTermsAsync(CancellationToken cancellationToken)
+    {
+        var profile = await ProfileAsync(cancellationToken);
+        var defaults = Defaults.Concat(OpportunityMatching.AddedKeywords).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var removed = Split(profile?.RemovedKeywords).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Split(profile?.Keywords).Reverse()
+            .Where(term => term.Length >= 4 && !defaults.Contains(term) && !removed.Contains(term) &&
+                !OpportunityMatching.IsMetadata(term))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
+    }
+
     private async Task UpdateAsync(string[] keywords, CancellationToken cancellationToken)
     {
+        var matcher = new OpportunityMatching(keywords);
         var opportunities = await db.Opportunities.ToListAsync(cancellationToken);
         foreach (var opportunity in opportunities)
         {
-            var text = opportunity.Title + " " + opportunity.Description;
-            var matches = keywords.Where(keyword => IsMatch(text, keyword)).ToArray();
-            opportunity.MatchScore = keywords.Length == 0 ? 0 : matches.Length * 100d / keywords.Length;
-            opportunity.ReasonForMatch = matches.Length > 0
-                ? $"Matchade: {string.Join(", ", matches)}."
-                : "Inga matchande nyckelord.";
+            var (score, reason) = matcher.Score(opportunity.Title, opportunity.Description);
+            if (score == 0 && opportunity.SourceName == EurostarsImporter.SourceName)
+            {
+                score = 10;
+                reason = "Bevakat finansieringsprogram för internationella FoU-projekt med små och medelstora företag.";
+            }
+            opportunity.MatchScore = score;
+            opportunity.ReasonForMatch = reason;
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -150,23 +163,16 @@ public class MatchingService(AppDbContext db)
 
     private static string[] Keywords(CompanyProfile profile)
     {
-        var removed = (profile.RemovedKeywords ?? "")
-            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
-            .Select(r => r.Trim().ToLowerInvariant())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var removed = Split(profile.RemovedKeywords).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        return (profile.Keywords ?? "")
-            .Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
+        return Split(profile.Keywords)
             .Concat(Defaults)
-            .Select(keyword => keyword.Trim())
-            .Where(keyword => keyword.Length > 0)
-            .Where(keyword => !removed.Contains(keyword.ToLowerInvariant()))
+            .Concat(OpportunityMatching.AddedKeywords)
+            .Where(keyword => !removed.Contains(keyword))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 
-    private static bool IsMatch(string text, string keyword) => keyword.Length <= 3
-        ? Regex.IsMatch(text, @"(?<![\p{L}\p{N}])" + Regex.Escape(keyword) + @"(?![\p{L}\p{N}])",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-        : text.Contains(keyword, StringComparison.OrdinalIgnoreCase);
+    private static string[] Split(string? value) =>
+        (value ?? "").Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

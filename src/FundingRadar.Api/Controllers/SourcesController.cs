@@ -36,6 +36,8 @@ public class SourcesController(AppDbContext db, SourceCatalog catalog) : Control
         var address = new UriBuilder(url) { Fragment = "" }.Uri.AbsoluteUri;
         if (address.TrimEnd('/') == SourceCatalog.VinnovaUrl.TrimEnd('/'))
             address = SourceCatalog.VinnovaUrl;
+        if (address.TrimEnd('/') == SourceCatalog.EurostarsUrl.TrimEnd('/'))
+            address = SourceCatalog.EurostarsUrl;
 
         await catalog.EnsureAsync(cancellationToken);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""

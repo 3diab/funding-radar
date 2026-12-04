@@ -8,6 +8,7 @@ public class Opportunity
     public string Title { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string SourceUrl { get; set; } = string.Empty;
+    public string? SourceReference { get; set; }
     public string SourceName { get; set; } = string.Empty; // t.ex. "EU Portal", "Vinnova"
     public DateTime? Deadline { get; set; }
     public DateTime? OpensAt { get; set; }
@@ -20,6 +21,7 @@ public class Opportunity
     public decimal? FundingRate { get; set; }
     public decimal? CoFundingRate { get; set; }
     public string? FundingNote { get; set; }
+    public string? Eligibility { get; set; }
     public bool DeadlineDateOnly { get; set; }
     
     // AI & Matchning

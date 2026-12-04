@@ -70,6 +70,9 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
         var existing = (await db.Opportunities.Where(o => o.SourceName == SourceName)
             .ToListAsync(cancellationToken))
             .ToLookup(o => o.SourceUrl);
+        var eurostarsTitles = await db.Opportunities.Where(o => o.SourceName == EurostarsImporter.SourceName)
+            .Select(o => o.Title).ToListAsync(cancellationToken);
+        var eurostarsRounds = eurostarsTitles.Select(EurostarsImporter.GetRound).OfType<string>().ToHashSet();
 
         var imported = 0;
         foreach (var round in rounds.Where(r => !string.IsNullOrWhiteSpace(r.Diarienummer))
@@ -81,6 +84,8 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
             var stored = existing[sourceUrl].FirstOrDefault();
 
             if (round.Publik != 1 || string.IsNullOrWhiteSpace(round.Titel))
+                continue;
+            if (EurostarsImporter.GetRound(round.Titel) is { } number && eurostarsRounds.Contains(number))
                 continue;
 
             if (stored == null)

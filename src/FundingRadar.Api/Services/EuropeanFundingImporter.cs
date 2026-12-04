@@ -20,71 +20,84 @@ using Microsoft.Extensions.Logging;
 
 namespace FundingRadar.Api.Services;
 
-public class EuropeanFundingImporter(HttpClient client, AppDbContext db, ILogger<EuropeanFundingImporter> logger)
+public class EuropeanFundingImporter(HttpClient client, AppDbContext db, MatchingService matching,
+    ILogger<EuropeanFundingImporter> logger)
 {
     internal const string SourceName = "EU Funding & Tenders";
     private const string Search = "https://api.tech.ec.europa.eu/search-api/prod/rest/search?apiKey=SEDIA";
     private const string TopicPath = "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/topic-details/";
-    private const string Filter = """
-        {"bool":{"must":[{"terms":{"type":["1","2","8"]}},{"terms":{"status":["31094501","31094502"]}}]}}
-        """;
+    private const int PageSize = 35;
+    private const int MaxPages = 2;
+    private static readonly Regex IndividualAward = new(
+        @"\b(?:scholarships?|students?\s+(?:incoming|outgoing)|mobility grants?|internships?)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly string[] Queries =
     [
         "artificial intelligence", "generative AI", "extended reality", "immersive", "video games",
-        "Gaussian splatting", "3D reconstruction", "digital twin", "spatial computing", "EIC Accelerator"
+        "Gaussian splatting", "3D reconstruction", "digital twin", "spatial computing", "EIC Accelerator",
+        "virtual worlds", "immersive training", "CREA-MEDIA-2027-DEVVGIM", "video games and immersive content"
     ];
 
     public async Task<bool> ImportAsync(CancellationToken cancellationToken)
     {
-        var batches = new ConcurrentBag<SearchResults>();
-        await Parallel.ForEachAsync(Queries, new ParallelOptions
+        var terms = await matching.GetCustomSearchTermsAsync(cancellationToken);
+        var matcher = new OpportunityMatching(await matching.GetKeywordsAsync(cancellationToken));
+        var searches = Queries.Concat(terms).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(query => (Query: query, Type: "1"))
+            .Concat(new[] { "extended reality", "video games", "artificial intelligence", "3D reconstruction",
+                "virtual worlds", "Gaussian splatting", "cascade funding" }.Concat(terms).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(query => (Query: query, Type: "8")))
+            .ToArray();
+        var batches = new ConcurrentBag<SearchHit[]>();
+        await Parallel.ForEachAsync(searches, new ParallelOptions
         {
             MaxDegreeOfParallelism = 3,
             CancellationToken = cancellationToken
-        }, async (query, token) =>
+        }, async (search, token) =>
         {
             try
             {
-                using var form = new MultipartFormDataContent();
-                form.Add(new StringContent(Filter, Encoding.UTF8, "application/json"), "query");
-                form.Add(new StringContent("[\"en\"]", Encoding.UTF8, "application/json"), "languages");
-                using var response = await client.PostAsync(
-                    $"{Search}&text={Uri.EscapeDataString(query)}&pageSize=35&pageNumber=1", form, token);
-                response.EnsureSuccessStatusCode();
-                var result = await response.Content.ReadFromJsonAsync<SearchResults>(token);
-                if (result?.Results == null) throw new JsonException("EU:s söksvar saknar resultatlistan.");
-                batches.Add(result);
+                var hits = new List<SearchHit>();
+                for (var page = 1; page <= MaxPages; page++)
+                {
+                    var result = await SearchAsync(search.Query, search.Type, page, token);
+                    hits.AddRange(result.Results!);
+                    if (result.Results!.Length < PageSize || page * PageSize >= result.TotalResults) break;
+                }
+                batches.Add(hits.ToArray());
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException ||
                 ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
             {
-                logger.LogWarning(ex, "EU Funding & Tenders kunde inte sökas för {Query}.", query);
+                logger.LogWarning(ex, "EU Funding & Tenders kunde inte sökas för {Query}, typ {Type}.", search.Query, search.Type);
             }
         });
 
         if (batches.Count == 0) return false;
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var candidates = batches.SelectMany(batch => batch.Results!)
-            .Select(result => ToCandidate(result, today)).OfType<Candidate>()
-            .DistinctBy(item => item.Url).ToList();
+        var utcNow = DateTime.UtcNow;
+        var candidates = batches.SelectMany(batch => batch)
+            .Select(result => ToCandidate(result, utcNow, matcher)).OfType<Candidate>()
+            .DistinctBy(item => item.Reference ?? item.Url).ToList();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(823157452)", cancellationToken);
         var stored = (await db.Opportunities.Where(o => o.SourceName == SourceName)
-                .ToListAsync(cancellationToken)).ToDictionary(o => o.SourceUrl);
+                .ToListAsync(cancellationToken)).ToLookup(o => o.SourceReference ?? o.SourceUrl);
         foreach (var candidate in candidates)
         {
-            if (!stored.TryGetValue(candidate.Url, out var item))
+            var item = stored[candidate.Reference ?? candidate.Url].FirstOrDefault();
+            if (item == null)
             {
-                item = new Opportunity { SourceName = SourceName, SourceUrl = candidate.Url };
+                item = new Opportunity { SourceName = SourceName, SourceReference = candidate.Reference };
                 db.Opportunities.Add(item);
             }
 
+            item.SourceUrl = candidate.Url;
             item.Title = candidate.Title;
             item.Description = candidate.Description;
             item.OpensAt = candidate.Opening?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            item.Deadline = candidate.Deadline.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            item.DeadlineDateOnly = true;
+            item.Deadline = candidate.ExactDeadline ?? candidate.Deadline.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            item.DeadlineDateOnly = !candidate.ExactDeadline.HasValue;
             item.GrantAmount = candidate.Maximum;
             item.GrantMinimum = candidate.Minimum;
             item.GrantCurrency = candidate.Maximum.HasValue ? "EUR" : null;
@@ -92,24 +105,67 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, ILogger
             item.FundingRate = candidate.Rate;
             item.CoFundingRate = candidate.Rate.HasValue ? 100 - candidate.Rate.Value : null;
             item.FundingNote = candidate.Note;
+            item.Eligibility = candidate.Eligibility;
         }
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         logger.LogInformation("EU Funding & Tenders: {Count} aktuella ämnen från {Queries} sökningar.",
             candidates.Count, batches.Count);
-        return batches.Count == Queries.Length;
+        return batches.Count == searches.Length;
     }
 
-    private static Candidate? ToCandidate(SearchHit hit, DateOnly today)
+    private async Task<SearchResults> SearchAsync(string query, string type, int page, CancellationToken token)
+    {
+        var filter = $$$"""
+            {"bool":{"must":[{"terms":{"type":["{{{type}}}"]}},{"terms":{"status":["31094501","31094502"]}}]}}
+            """;
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(filter, Encoding.UTF8, "application/json"), "query");
+        form.Add(new StringContent("[\"en\"]", Encoding.UTF8, "application/json"), "languages");
+        using var response = await client.PostAsync(
+            $"{Search}&text={Uri.EscapeDataString(query)}&pageSize={PageSize}&pageNumber={page}", form, token);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<SearchResults>(token);
+        return result?.Results != null ? result : throw new JsonException("EU:s söksvar saknar resultatlistan.");
+    }
+
+    private static Candidate? ToCandidate(SearchHit hit, DateTime utcNow, OpportunityMatching matcher)
     {
         var fields = hit.Metadata;
-        if (fields == null || !fields.TryGetValue("type", out var type) || !type.Contains("1") ||
+        if (fields == null || !fields.TryGetValue("type", out var type) ||
             !fields.TryGetValue("deadlineDate", out var dates)) return null;
 
+        if (type.Contains("8"))
+        {
+            var url = hit.Url ?? First(fields, "url");
+            var callTitle = PlainText(First(fields, "callTitle") ?? First(fields, "caName") ?? hit.Summary ?? "");
+            var scope = string.Join("\n\n", new[] { "description", "duration", "destinationDetails" }
+                .Select(key => PlainText(First(fields, key) ?? "")).Where(value => value.Length > 0).Distinct());
+            var assessment = matcher.Score(callTitle, scope);
+            var reference = First(fields, "callccm2Id");
+            var nextDeadline = dates.Select(ParseTimestamp)
+                .Where(date => date.HasValue && date.Value >= utcNow).Min();
+            if (nextDeadline == null || string.IsNullOrWhiteSpace(callTitle) || IndividualAward.IsMatch(callTitle) ||
+                assessment.Score < 8 ||
+                reference == null || !Regex.IsMatch(reference, @"^\d+$", RegexOptions.CultureInvariant) ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps ||
+                link.Host != "ec.europa.eu" || !Regex.IsMatch(link.AbsolutePath,
+                    @"^/info/funding-tenders/opportunities/portal/screen/opportunities/competitive-calls-cs/\d+/?$"))
+                return null;
+
+            var eligibility = PlainText(First(fields, "beneficiaryAdministration") ?? "");
+            return new(link.GetLeftPart(UriPartial.Path).TrimEnd('/'), callTitle, scope,
+                DateOnly.FromDateTime(nextDeadline.Value), ParseDate(First(fields, "startDate")), null, null,
+                false, null, "Projektutlysning (cascade funding). Se källan för belopp och stödnivå.",
+                nextDeadline, eligibility, "cascade:" + reference);
+        }
+
+        if (!type.Contains("1")) return null;
         var identifier = First(fields, "identifier");
         if (identifier == null || !Regex.IsMatch(identifier, @"^(?:HORIZON|DIGITAL|CREA)-[A-Z0-9-]+$",
             RegexOptions.CultureInvariant)) return null;
 
+        var today = DateOnly.FromDateTime(utcNow);
         var deadline = dates.Select(ParseDate).Where(date => date.HasValue && date.Value >= today).Min();
         var title = First(fields, "title") ?? hit.Summary;
         if (!deadline.HasValue || string.IsNullOrWhiteSpace(title)) return null;
@@ -159,11 +215,16 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, ILogger
         value?.Length >= 10 && DateOnly.TryParseExact(value[..10], "yyyy-MM-dd",
             CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
 
+    private static DateTime? ParseTimestamp(string value) =>
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
+            ? date.UtcDateTime : null;
+
     private static string PlainText(string html) => WebUtility.HtmlDecode(
         Regex.Replace(Regex.Replace(html, @"</(?:p|li|h[1-6])>", "\n", RegexOptions.IgnoreCase), "<[^>]*>", "")).Trim();
 
-    private sealed record SearchResults(SearchHit[]? Results);
-    private sealed record SearchHit(string? Summary, Dictionary<string, string[]>? Metadata);
+    private sealed record SearchResults(SearchHit[]? Results, int TotalResults);
+    private sealed record SearchHit(string? Summary, Dictionary<string, string[]>? Metadata, string? Url);
     private sealed record Candidate(string Url, string Title, string Description, DateOnly Deadline, DateOnly? Opening,
-        decimal? Minimum, decimal? Maximum, bool IsEstimate, decimal? Rate, string? Note);
+        decimal? Minimum, decimal? Maximum, bool IsEstimate, decimal? Rate, string? Note,
+        DateTime? ExactDeadline = null, string? Eligibility = null, string? Reference = null);
 }

@@ -9,6 +9,7 @@ namespace FundingRadar.Api.Services;
 public class SourceCatalog(AppDbContext db)
 {
     public const string VinnovaUrl = "https://www.vinnova.se/sok-finansiering/hitta-finansiering/";
+    internal const string EurostarsUrl = "https://www.eurekanetwork.org/programmes-and-calls/eurostars/";
     private static readonly (string Name, string Url, string Kind)[] Seeds =
     [
         ("Vinnova", VinnovaUrl, "vinnova"),
@@ -20,7 +21,7 @@ public class SourceCatalog(AppDbContext db)
         ("Almi · Innovationslån", "https://www.almi.se/lan-finansiering/innovationslan/", "loan"),
         ("Business Region Göteborg · Finansieringsrådgivning", "https://www.businessregiongoteborg.se/foretagande/finansiering", "partner"),
         ("Västra Götalandsregionen · Företagsstöd", "https://www.vgregion.se/regional-utveckling/omraden/naringsliv/foretagsfinansiering/sa-arbetar-vgr-med-foretagsfinansiering/", "funding"),
-        ("Eureka · Eurostars", "https://www.eurekanetwork.org/programmes-and-calls/eurostars/", "funding"),
+        ("Eureka · Eurostars", EurostarsUrl, "eurostars"),
         ("Nordic Innovation", "https://www.nordicinnovation.org/", "funding"),
         ("Nordic Innovation House", "https://www.nordicinnovationhouse.com/", "partner"),
         ("Region Skåne · Affärsutvecklingscheckar", "https://utveckling.skane.se/regional-utveckling/verksamhetsomraden/naringsliv/affarsutvecklingscheckar", "funding"),
@@ -37,7 +38,17 @@ public class SourceCatalog(AppDbContext db)
         ("KTH · Visualization Studio (VIC)", "https://www.kth.se/cst/resenvstruct/vicstudio", "partner"),
         ("InfraVis · 3D, punktmoln och forskningsvisualisering", "https://infravis.se/services-resources/", "partner"),
         ("RISE · EU SME Support", "https://www.ri.se/sv/systeminnovation/innovationsledning/projekt/stod-for-sme-bolag-att-soka-finansiering-inom-eu-och", "partner"),
-        ("Enterprise Europe Network · Partnersök", "https://een.ec.europa.eu/partnering-opportunities", "partner")
+        ("Enterprise Europe Network · Partnersök", "https://een.ec.europa.eu/partnering-opportunities", "partner"),
+        ("Epic MegaGrants", "https://www.unrealengine.com/megagrants", "funding"),
+        ("Filminstitutet · Creative Europe MEDIA för spel och immersivt innehåll",
+            "https://www.filminstitutet.se/sv/sok-stod/kreativa-europa/vara-stod-utlysningar-och-deadlines/innehallskluster/stod-till-utveckling-av-dataspel-och-immersivt-innehall/", "funding"),
+        ("EU Funding & Tenders · Partnersök",
+            "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/how-to-participate/partner-search", "partner"),
+        ("CORDIS · EU-finansierade forskningsprojekt", "https://cordis.europa.eu/projects", "partner"),
+        ("European Partnership for Virtual Worlds",
+            "https://digital-strategy.ec.europa.eu/en/news/european-commission-launches-european-partnership-virtual-worlds", "partner"),
+        ("itch.io · Game jams", "https://itch.io/jams", "event"),
+        ("Devpost · Hackathons", "https://devpost.com/hackathons", "event")
     ];
 
     public Task EnsureAsync(CancellationToken cancellationToken) => db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -54,5 +65,7 @@ public class SourceCatalog(AppDbContext db)
         FROM unnest({Seeds.Select(item => item.Name).ToArray()}, {Seeds.Select(item => item.Url).ToArray()},
             {Seeds.Select(item => item.Kind).ToArray()}) AS seed(name, url, kind)
         ON CONFLICT ("Url") DO NOTHING;
+        UPDATE "FundingSources" SET "Kind" = 'eurostars'
+        WHERE "Url" = {EurostarsUrl} AND "Kind" <> 'eurostars';
         """, cancellationToken);
 }

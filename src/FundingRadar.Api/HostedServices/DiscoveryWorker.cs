@@ -79,8 +79,9 @@ public class DiscoveryWorker(
             await scope.ServiceProvider.GetRequiredService<SourceCatalog>().EnsureAsync(cancellationToken);
             var active = await db.FundingSources.Where(source => source.Active)
                 .Select(source => source.Kind).ToListAsync(cancellationToken);
-            if (!active.Contains("vinnova") && !active.Contains("eu"))
-                return new(false, []);
+            var eurostarsLive = active.Contains("eurostars") && await RunSourceAsync("Eurostars",
+                scope.ServiceProvider.GetRequiredService<EurostarsImporter>().ImportAsync, cancellationToken);
+            db.ChangeTracker.Clear();
             var vinnovaLive = active.Contains("vinnova") &&
                 await RunSourceAsync("Vinnova", importer.ImportAsync, cancellationToken);
             db.ChangeTracker.Clear();
@@ -91,7 +92,8 @@ public class DiscoveryWorker(
             var failed = new List<string>();
             if (active.Contains("vinnova") && !vinnovaLive) failed.Add("Vinnova");
             if (active.Contains("eu") && !euLive) failed.Add("EU Funding & Tenders");
-            return new(vinnovaLive || euLive, failed.ToArray());
+            if (active.Contains("eurostars") && !eurostarsLive) failed.Add("Eurostars");
+            return new(vinnovaLive || euLive || eurostarsLive, failed.ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

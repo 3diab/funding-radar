@@ -12,6 +12,7 @@ interface Opportunity {
   title: string;
   sourceName: string;
   sourceUrl: string;
+  sourceReference: string | null;
   description: string;
   deadline: string | null;
   deadlineDateOnly: boolean;
@@ -24,6 +25,7 @@ interface Opportunity {
   fundingRate: number | null;
   coFundingRate: number | null;
   fundingNote: string | null;
+  eligibility: string | null;
   matchScore: number | null;
   reasonForMatch: string | null;
   status: string;
@@ -172,9 +174,14 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
         </section>
         <section className="eligibility">
           <h3>Vem kan söka och vilka parter krävs?</h3>
-          <p>{requirements?.eligibility || (requirementsDone
+          <p className="details-description">{opportunity.eligibility || requirements?.eligibility || (!isVinnovaData || requirementsDone
             ? 'Villkoren kunde inte hämtas till detaljvyn. Läs dem hos källan.'
             : 'Hämtar ansökningsvillkor…')}</p>
+          {opportunity.sourceName === 'Eureka · Eurostars' && (
+            <a className="details-link" href="https://www.vinnova.se/eurostars/" target="_blank" rel="noopener noreferrer">
+              Svenska villkor hos Vinnova ↗
+            </a>
+          )}
         </section>
         {requirements && requirements.formal.length > 0 && (
           <section>
@@ -331,6 +338,17 @@ function sortOpportunities(items: Opportunity[], key: string, dir: 'asc' | 'desc
   });
 }
 
+function fundingProgramme(item: Opportunity) {
+  if (item.sourceName !== 'EU Funding & Tenders') return item.sourceName;
+  if (item.sourceReference?.startsWith('cascade:')) return 'EU · Cascade funding';
+  const topic = item.sourceUrl.split('/').pop() ?? '';
+  if (topic.startsWith('CREA-')) return 'Creative Europe';
+  if (topic.startsWith('HORIZON-EIC-')) return 'EIC';
+  if (topic.startsWith('HORIZON-')) return 'Horizon Europe';
+  if (topic.startsWith('DIGITAL-')) return 'Digital Europe';
+  return item.sourceName;
+}
+
 function Portal({ lock }: { lock: () => void }) {
   const [tab, setTab] = useState<'inbox' | 'sources' | 'digest'>('inbox');
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
@@ -340,9 +358,14 @@ function Portal({ lock }: { lock: () => void }) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState('');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
+  const [programme, setProgramme] = useState('');
+  const sortBy = (key: string) => setSort(prev =>
+    prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' });
 
-  const matched = opportunities ? sortOpportunities(opportunities.filter(item => item.matchScore !== 0), sort.key, sort.dir) : [];
-  const unmatched = opportunities ? sortOpportunities(opportunities.filter(item => item.matchScore === 0), sort.key, sort.dir) : [];
+  const programmes = Array.from(new Set((opportunities ?? []).map(fundingProgramme))).sort((a, b) => a.localeCompare(b, 'sv'));
+  const visible = (opportunities ?? []).filter(item => !programme || fundingProgramme(item) === programme);
+  const matched = sortOpportunities(visible.filter(item => item.matchScore !== 0), sort.key, sort.dir);
+  const unmatched = sortOpportunities(visible.filter(item => item.matchScore === 0), sort.key, sort.dir);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -436,8 +459,16 @@ function Portal({ lock }: { lock: () => void }) {
             <div className="inbox-actions">
               {opportunities && (
                 <span className="count">
-                  {opportunities.length} {opportunities.length === 1 ? 'utlysning' : 'utlysningar'}
+                  {visible.length} {visible.length === 1 ? 'utlysning' : 'utlysningar'}
                 </span>
+              )}
+              {programmes.length > 0 && (
+                <select className="refresh-button" aria-label="Filtrera på program eller källa"
+                  value={programme} onChange={event => setProgramme(event.target.value)}>
+                  <option value="">Alla program och källor</option>
+                  {programme && !programmes.includes(programme) && <option>{programme}</option>}
+                  {programmes.map(value => <option key={value}>{value}</option>)}
+                </select>
               )}
               <button type="button" className="refresh-button" onClick={refresh}
                 disabled={refreshing || (!opportunities && !error)}>
@@ -454,19 +485,21 @@ function Portal({ lock }: { lock: () => void }) {
             </div>
           ) : opportunities === null ? (
             <p className="notice" role="status">Hämtar utlysningar…</p>
-          ) : opportunities.length === 0 ? (
-            <p className="notice" role="status">Det finns inga utlysningar i inkorgen just nu.</p>
+          ) : visible.length === 0 ? (
+            <p className="notice" role="status">{programme
+              ? 'Det finns inga utlysningar för det valda programmet.'
+              : 'Det finns inga utlysningar i inkorgen just nu.'}</p>
           ) : (
             <>
               {matched.length > 0 ? (
                 <OpportunityTable opportunities={matched} label="Utlysningar i inkorgen" onSelect={setSelected}
-                  sort={sort} onSort={key => setSort(prev => prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' })} />
+                  sort={sort} onSort={sortBy} />
               ) : <p className="notice">Inga utlysningar har en positiv matchning.</p>}
               {unmatched.length > 0 && (
                 <details className="unmatched">
                   <summary>Utan matchning <span>{unmatched.length} · 0 %</span></summary>
                   <OpportunityTable opportunities={unmatched} label="Utlysningar utan matchning" onSelect={setSelected}
-                    sort={sort} onSort={() => {}} />
+                    sort={sort} onSort={sortBy} />
                 </details>
               )}
             </>
