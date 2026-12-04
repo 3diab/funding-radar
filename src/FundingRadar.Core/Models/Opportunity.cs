@@ -27,7 +27,7 @@ public class Opportunity
     // AI & Matchning
     public double? MatchScore { get; set; }
     public string? ReasonForMatch { get; set; }
-    public string Status { get; set; } = "New"; // New, Pursue, Skip
+    public string Status { get; set; } = "New"; // New, Pursue, SeekingPartner, Applying, Skip
     
     // Metadata
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

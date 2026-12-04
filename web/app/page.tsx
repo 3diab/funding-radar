@@ -29,6 +29,7 @@ interface Opportunity {
   matchScore: number | null;
   reasonForMatch: string | null;
   status: string;
+  createdAt: string;
 }
 
 const deadlineFormat = new Intl.DateTimeFormat('sv-SE', {
@@ -38,11 +39,24 @@ const deadlineFormat = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Stockholm',
 });
 
-const statuses: Record<string, string> = {
-  New: 'Ny',
-  Pursue: 'Följ upp',
-  Skip: 'Avstå',
-};
+const statuses = {
+  New: 'Ogranskad',
+  Pursue: 'Intressant',
+  SeekingPartner: 'Söker partner',
+  Applying: 'Ansöker',
+  Skip: 'Avstår',
+} as const;
+type OpportunityStatus = keyof typeof statuses;
+const statusOptions = Object.keys(statuses) as OpportunityStatus[];
+
+function workflowStatus(value: string): OpportunityStatus {
+  return statusOptions.find(status => status === value) ?? 'New';
+}
+
+function isNewlyFound(createdAt: string) {
+  const age = Date.now() - new Date(createdAt).getTime();
+  return age >= 0 && age < 7 * 24 * 60 * 60 * 1000;
+}
 
 function Deadline({ value, withTime = false }: { value: string | null; withTime?: boolean }) {
   const date = value ? new Date(value) : null;
@@ -91,7 +105,11 @@ function FundingSummary({ opportunity }: { opportunity: Opportunity }) {
   );
 }
 
-function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity; onClose: () => void }) {
+function OpportunityDetails({ opportunity, onClose, onStatusSaved }: {
+  opportunity: Opportunity;
+  onClose: () => void;
+  onStatusSaved: (id: number, status: OpportunityStatus) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pointerStartedOnBackdrop = useRef(false);
   const [requirements, setRequirements] = useState<{
@@ -102,6 +120,8 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
     publicUrl: string | null;
   } | null>(null);
   const [requirementsDone, setRequirementsDone] = useState(false);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
   const source = sourceLink(opportunity.sourceUrl);
   const isVinnovaData = source?.hostname === 'data.vinnova.se';
   const publicPage = requirements?.publicUrl ?? (isVinnovaData ? vinnovaPage(source) : source?.href);
@@ -126,6 +146,25 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
     const bounds = event.currentTarget.getBoundingClientRect();
     return event.clientX < bounds.left || event.clientX >= bounds.right ||
       event.clientY < bounds.top || event.clientY >= bounds.bottom;
+  }
+
+  async function saveStatus(status: OpportunityStatus) {
+    setSavingStatus(true);
+    setStatusMessage('');
+    try {
+      const response = await fetch(`/api/opportunities/${opportunity.id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      if (!response.ok) throw new Error();
+      onStatusSaved(opportunity.id, status);
+      setStatusMessage('Status sparad.');
+    } catch {
+      setStatusMessage('Status kunde inte sparas. Försök igen.');
+    } finally {
+      setSavingStatus(false);
+    }
   }
 
   return (
@@ -158,8 +197,16 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
             <dd>{opportunity.matchScore === null ? '–' : `${Math.round(opportunity.matchScore)} %`}</dd>
           </div>
           <div>
-            <dt>Status</dt>
-            <dd>{statuses[opportunity.status] ?? opportunity.status}</dd>
+            <dt><label htmlFor="opportunity-status">Status</label></dt>
+            <dd>
+              <select id="opportunity-status" className="refresh-button status-select"
+                value={workflowStatus(opportunity.status)} disabled={savingStatus}
+                aria-describedby={statusMessage ? 'status-feedback' : undefined}
+                onChange={event => void saveStatus(workflowStatus(event.target.value))}>
+                {statusOptions.map(status => <option key={status} value={status}>{statuses[status]}</option>)}
+              </select>
+              <span id="status-feedback" className="status-feedback" role="status">{statusMessage}</span>
+            </dd>
           </div>
         </dl>
         <section>
@@ -268,7 +315,10 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort }: {
               }}>
                 <th scope="row" role="rowheader">
                   <button type="button" className="opportunity-open" aria-haspopup="dialog">
-                    <span>{opportunity.title}</span>
+                    <span>
+                      {opportunity.title}
+                      {isNewlyFound(opportunity.createdAt) && <> <span className="new-opportunity">Ny</span></>}
+                    </span>
                     <span aria-hidden="true" className="opportunity-arrow">→</span>
                   </button>
                 </th>
@@ -292,7 +342,9 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort }: {
                 </td>
                 <td role="cell">
                   <span className="mobile-label" aria-hidden="true">Status</span>
-                  <span className="status">{statuses[opportunity.status] ?? opportunity.status}</span>
+                  <span className={`status status-${workflowStatus(opportunity.status)}`}>
+                    {statuses[workflowStatus(opportunity.status)]}
+                  </span>
                 </td>
               </tr>
             );
@@ -359,13 +411,23 @@ function Portal({ lock }: { lock: () => void }) {
   const [refreshMessage, setRefreshMessage] = useState('');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
   const [programme, setProgramme] = useState('');
+  const [statusFilter, setStatusFilter] = useState<OpportunityStatus | 'Active' | 'All'>('Active');
   const sortBy = (key: string) => setSort(prev =>
     prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' });
 
   const programmes = Array.from(new Set((opportunities ?? []).map(fundingProgramme))).sort((a, b) => a.localeCompare(b, 'sv'));
-  const visible = (opportunities ?? []).filter(item => !programme || fundingProgramme(item) === programme);
+  const visible = (opportunities ?? []).filter(item => {
+    const status = workflowStatus(item.status);
+    return (!programme || fundingProgramme(item) === programme) &&
+      (statusFilter === 'All' || (statusFilter === 'Active' ? status !== 'Skip' : status === statusFilter));
+  });
   const matched = sortOpportunities(visible.filter(item => item.matchScore !== 0), sort.key, sort.dir);
   const unmatched = sortOpportunities(visible.filter(item => item.matchScore === 0), sort.key, sort.dir);
+
+  function updateStatus(id: number, status: OpportunityStatus) {
+    setOpportunities(items => items?.map(item => item.id === id ? { ...item, status } : item) ?? null);
+    setSelected(item => item?.id === id ? { ...item, status } : item);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -470,6 +532,17 @@ function Portal({ lock }: { lock: () => void }) {
                   {programmes.map(value => <option key={value}>{value}</option>)}
                 </select>
               )}
+              {opportunities && opportunities.length > 0 && (
+                <select className="refresh-button" aria-label="Filtrera på status"
+                  value={statusFilter} onChange={event => {
+                    const value = event.target.value;
+                    setStatusFilter(value === 'Active' || value === 'All' ? value : workflowStatus(value));
+                  }}>
+                  <option value="Active">Aktiva utlysningar</option>
+                  {statusOptions.map(status => <option key={status} value={status}>{statuses[status]}</option>)}
+                  <option value="All">Alla statusar</option>
+                </select>
+              )}
               <button type="button" className="refresh-button" onClick={refresh}
                 disabled={refreshing || (!opportunities && !error)}>
                 <span aria-hidden="true">↻</span> {refreshing ? 'Söker…' : 'Uppdatera'}
@@ -486,8 +559,8 @@ function Portal({ lock }: { lock: () => void }) {
           ) : opportunities === null ? (
             <p className="notice" role="status">Hämtar utlysningar…</p>
           ) : visible.length === 0 ? (
-            <p className="notice" role="status">{programme
-              ? 'Det finns inga utlysningar för det valda programmet.'
+            <p className="notice" role="status">{opportunities.length
+              ? 'Inga utlysningar matchar de valda filtren.'
               : 'Det finns inga utlysningar i inkorgen just nu.'}</p>
           ) : (
             <>
@@ -506,7 +579,8 @@ function Portal({ lock }: { lock: () => void }) {
           )}
         </section>
       </main>
-      {selected && <OpportunityDetails opportunity={selected} onClose={() => setSelected(null)} />}
+      {selected && <OpportunityDetails key={selected.id} opportunity={selected} onClose={() => setSelected(null)}
+        onStatusSaved={updateStatus} />}
     </>
   );
 }

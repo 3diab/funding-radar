@@ -206,6 +206,42 @@ time,
   font-weight: 700;
 }
 
+.status-New, .status-Skip {
+  background: var(--kalk);
+  color: var(--sten);
+}
+
+.status-SeekingPartner {
+  background: #ffe8ce;
+  color: var(--grafit);
+}
+
+.status-Applying {
+  background: var(--fjord);
+  color: var(--papper);
+}
+
+.new-opportunity {
+  display: inline-block;
+  margin-inline-start: .5rem;
+  padding: .05rem .4rem;
+  border: 1px solid var(--signalorange);
+  border-radius: .25rem;
+  color: var(--fjord);
+  font-size: .75rem;
+  vertical-align: middle;
+}
+
+.details-facts .status-select {
+  padding-block: .3rem;
+}
+
+.status-feedback:not(:empty) {
+  display: block;
+  margin-top: .25rem;
+  font-size: .8125rem;
+}
+
 .mobile-label {
   display: none;
 }

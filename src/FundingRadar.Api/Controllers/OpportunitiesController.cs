@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,6 +40,22 @@ public class OpportunitiesController : ControllerBase
         if (op == null) return NotFound();
         return Ok(op);
     }
+
+    [HttpPatch("{id:long}/status")]
+    [Consumes("application/json")]
+    public async Task<IActionResult> SetStatus(long id, StatusUpdate request, CancellationToken cancellationToken)
+    {
+        var status = request.Status;
+        if (status is not ("New" or "Pursue" or "SeekingPartner" or "Applying" or "Skip"))
+            return BadRequest(new { message = "Välj en giltig status." });
+
+        var updated = await PublishedOpportunities.Where(opportunity => opportunity.Id == id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(opportunity => opportunity.Status, status),
+                cancellationToken);
+        return updated == 0 ? NotFound() : NoContent();
+    }
+
+    public sealed record StatusUpdate(string Status);
 
     [HttpPost("refresh")]
     public async Task<IActionResult> Refresh([FromServices] DiscoveryWorker worker, CancellationToken cancellationToken)
