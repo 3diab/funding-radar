@@ -10,7 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
 using FundingRadar.Infrastructure.Data;
-using FundingRadar.Core.Models;
 using FundingRadar.Api.Services;
 
 namespace FundingRadar.Api.HostedServices;
@@ -82,17 +81,6 @@ public class DiscoveryWorker(
                 .Select(source => source.Kind).ToListAsync(cancellationToken);
             if (!active.Contains("vinnova") && !active.Contains("eu"))
                 return new(false, []);
-            if (!await db.CompanyProfiles.AnyAsync(cancellationToken))
-            {
-                db.CompanyProfiles.Add(new CompanyProfile
-                {
-                    CompanyName = "3D Interactive Stockholm AB",
-                    Keywords = "Gaussian Splatting; Gaming; Spelutveckling; 3D; Immersive; Unity; Unreal Engine; AR; VR; MR; Digital Twin; Photogrammetry; Point Cloud; Real-time rendering; Spatial computing; Nackademin; Tecosa; Global Game Jam; Industrial Simulation; Training Simulation; Geospatial 3D; BIM",
-                    Description = "Vi utvecklar 3D-lösningar, spel och immersive tech för industri och utbildning."
-                });
-                await db.SaveChangesAsync(cancellationToken);
-            }
-
             var vinnovaLive = active.Contains("vinnova") &&
                 await RunSourceAsync("Vinnova", importer.ImportAsync, cancellationToken);
             db.ChangeTracker.Clear();

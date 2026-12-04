@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { Keywords } from './keywords';
 
 interface FundingSource {
   id: number;
@@ -24,7 +25,7 @@ async function listSources(signal?: AbortSignal): Promise<FundingSource[]> {
   return response.json();
 }
 
-export function Sources() {
+export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }) {
   const [sources, setSources] = useState<FundingSource[] | null>(null);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -89,6 +90,8 @@ export function Sources() {
         <button type="submit" className="refresh-button" disabled={pending}>Lägg till källa</button>
       </form>
       <p className="refresh-message" role="status">{message}</p>
+      <Keywords onChanged={onKeywordsChanged} />
+      {sources && sources.length > 0 && <h3>Sparade källor</h3>}
       {sources?.length === 0 && <p className="notice">Det finns inga sparade källor.</p>}
       {sources && sources.length > 0 && (
         <ul className="notice source-list">

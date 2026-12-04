@@ -5,6 +5,7 @@ import type { MouseEvent } from 'react';
 import { vinnovaPage } from './vinnova-links';
 import { AccessGate } from './access-gate';
 import { Sources } from './sources';
+import { Digest } from './digest';
 
 interface Opportunity {
   id: number;
@@ -216,18 +217,85 @@ async function fetchOpportunities(signal?: AbortSignal): Promise<Opportunity[]> 
   return data;
 }
 
+function OpportunityTable({ opportunities, label, onSelect }: {
+  opportunities: Opportunity[];
+  label: string;
+  onSelect: (opportunity: Opportunity) => void;
+}) {
+  return (
+    <div className="opportunity-list">
+      <table aria-label={label} role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">Utlysning</th>
+            <th scope="col" role="columnheader">Källa</th>
+            <th scope="col" role="columnheader">Sista ansökningsdag</th>
+            <th scope="col" role="columnheader">Finansiering</th>
+            <th scope="col" role="columnheader">Matchning</th>
+            <th scope="col" role="columnheader">Status</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {opportunities.map(opportunity => {
+            const score = opportunity.matchScore;
+
+            return (
+              <tr className="opportunity-row" key={opportunity.id} role="row" onClick={event => {
+                event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
+                onSelect(opportunity);
+              }}>
+                <th scope="row" role="rowheader">
+                  <button type="button" className="opportunity-open" aria-haspopup="dialog">
+                    <span>{opportunity.title}</span>
+                    <span aria-hidden="true" className="opportunity-arrow">→</span>
+                  </button>
+                </th>
+                <td role="cell">
+                  <span className="mobile-label" aria-hidden="true">Källa</span>
+                  {opportunity.sourceName}
+                </td>
+                <td role="cell">
+                  <span className="mobile-label" aria-hidden="true">Sista ansökningsdag</span>
+                  <Deadline value={opportunity.deadline} />
+                  {opportunity.opensAt && new Date(opportunity.opensAt).getTime() > Date.now() &&
+                    <span className="opening-date">Öppnar <Deadline value={opportunity.opensAt} /></span>}
+                </td>
+                <td role="cell">
+                  <span className="mobile-label" aria-hidden="true">Finansiering</span>
+                  <FundingSummary opportunity={opportunity} />
+                </td>
+                <td role="cell">
+                  <span className="mobile-label" aria-hidden="true">Matchning</span>
+                  {score === null ? '–' : <span className="score">{score > 0 && score < .5 ? '<1' : Math.round(score)} %</span>}
+                </td>
+                <td role="cell">
+                  <span className="mobile-label" aria-hidden="true">Status</span>
+                  <span className="status">{statuses[opportunity.status] ?? opportunity.status}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+
+  );
+}
+
 export default function Home() {
   return <AccessGate>{lock => <Portal lock={lock} />}</AccessGate>;
 }
 
 function Portal({ lock }: { lock: () => void }) {
-  const [tab, setTab] = useState<'inbox' | 'sources'>('inbox');
+  const [tab, setTab] = useState<'inbox' | 'sources' | 'digest'>('inbox');
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Opportunity | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState('');
+  const matched = opportunities?.filter(item => item.matchScore !== 0) ?? [];
+  const unmatched = opportunities?.filter(item => item.matchScore === 0) ?? [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -247,6 +315,11 @@ function Portal({ lock }: { lock: () => void }) {
   function retry() {
     setError(false);
     setAttempt(previous => previous + 1);
+  }
+
+  function showInbox() {
+    setTab('inbox');
+    window.scrollTo(0, 0);
   }
 
   async function refresh() {
@@ -282,18 +355,21 @@ function Portal({ lock }: { lock: () => void }) {
       <header className="hero">
         <div className="shell">
           <div className="masthead">
-            <span className="company">
+            <button type="button" className="company company-link" aria-label="3D Interactive, gå till inkorgen"
+              onClick={showInbox}>
               <span className="company-symbol">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/3di-logo-symbol-grafit.svg" alt="" width="34" height="23" />
               </span>
               3D Interactive
-            </span>
+            </button>
             <nav className="portal-nav" aria-label="Funding Radar">
               <button type="button" aria-current={tab === 'inbox' ? 'page' : undefined}
-                onClick={() => setTab('inbox')}>Inkorg</button>
+                onClick={showInbox}>Inkorg</button>
               <button type="button" aria-current={tab === 'sources' ? 'page' : undefined}
                 onClick={() => setTab('sources')}>Källor</button>
+              <button type="button" aria-current={tab === 'digest' ? 'page' : undefined}
+                onClick={() => setTab('digest')}>Veckomejl</button>
               <button type="button" onClick={lock}>Lås</button>
             </nav>
           </div>
@@ -304,7 +380,8 @@ function Portal({ lock }: { lock: () => void }) {
         </div>
       </header>
 
-      {tab === 'sources' && <Sources />}
+      {tab === 'sources' && <Sources onKeywordsChanged={retry} />}
+      {tab === 'digest' && <Digest />}
       <main className="shell inbox" hidden={tab !== 'inbox'}>
         <section aria-labelledby="inbox-title">
           <div className="section-heading">
@@ -333,61 +410,17 @@ function Portal({ lock }: { lock: () => void }) {
           ) : opportunities.length === 0 ? (
             <p className="notice" role="status">Det finns inga utlysningar i inkorgen just nu.</p>
           ) : (
-            <div className="opportunity-list">
-              <table aria-labelledby="inbox-title" role="table">
-                <thead role="rowgroup">
-                  <tr role="row">
-                    <th scope="col" role="columnheader">Utlysning</th>
-                    <th scope="col" role="columnheader">Källa</th>
-                    <th scope="col" role="columnheader">Sista ansökningsdag</th>
-                    <th scope="col" role="columnheader">Finansiering</th>
-                    <th scope="col" role="columnheader">Matchning</th>
-                    <th scope="col" role="columnheader">Status</th>
-                  </tr>
-                </thead>
-                <tbody role="rowgroup">
-                  {opportunities.map(opportunity => {
-                    const score = opportunity.matchScore;
-
-                    return (
-                      <tr className="opportunity-row" key={opportunity.id} role="row" onClick={event => {
-                        event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
-                        setSelected(opportunity);
-                      }}>
-                        <th scope="row" role="rowheader">
-                          <button type="button" className="opportunity-open" aria-haspopup="dialog">
-                            <span>{opportunity.title}</span>
-                            <span aria-hidden="true" className="opportunity-arrow">→</span>
-                          </button>
-                        </th>
-                        <td role="cell">
-                          <span className="mobile-label" aria-hidden="true">Källa</span>
-                          {opportunity.sourceName}
-                        </td>
-                        <td role="cell">
-                          <span className="mobile-label" aria-hidden="true">Sista ansökningsdag</span>
-                          <Deadline value={opportunity.deadline} />
-                          {opportunity.opensAt && new Date(opportunity.opensAt).getTime() > Date.now() &&
-                            <span className="opening-date">Öppnar <Deadline value={opportunity.opensAt} /></span>}
-                        </td>
-                        <td role="cell">
-                          <span className="mobile-label" aria-hidden="true">Finansiering</span>
-                          <FundingSummary opportunity={opportunity} />
-                        </td>
-                        <td role="cell">
-                          <span className="mobile-label" aria-hidden="true">Matchning</span>
-                          {score === null ? '–' : <span className="score">{Math.round(score)} %</span>}
-                        </td>
-                        <td role="cell">
-                          <span className="mobile-label" aria-hidden="true">Status</span>
-                          <span className="status">{statuses[opportunity.status] ?? opportunity.status}</span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              {matched.length > 0 ? (
+                <OpportunityTable opportunities={matched} label="Utlysningar i inkorgen" onSelect={setSelected} />
+              ) : <p className="notice">Inga utlysningar har en positiv matchning.</p>}
+              {unmatched.length > 0 && (
+                <details className="unmatched">
+                  <summary>Utan matchning <span>{unmatched.length} · 0 %</span></summary>
+                  <OpportunityTable opportunities={unmatched} label="Utlysningar utan matchning" onSelect={setSelected} />
+                </details>
+              )}
+            </>
           )}
         </section>
       </main>
