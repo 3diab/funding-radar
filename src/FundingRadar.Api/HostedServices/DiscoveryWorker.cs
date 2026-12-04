@@ -66,23 +66,10 @@ public class DiscoveryWorker : BackgroundService
                 _logger.LogInformation("Företagsprofil uppdaterad med nya nyckelord.");
             }
 
-            // 2. Hitta nya utlysningar (För tillfället mock-data)
-            var mockNewOpps = new List<Opportunity>
-            {
-                new() { 
-                    Title = "Teknikprojekt inom spelutveckling", 
-                    Description = "Stöd till projekt som utvecklar nya spelkoncept eller tekniker (Gaussian Splatting) för utbildningsändamål. Partner: Nackademin.",
-                    SourceName = "STIM", 
-                    Deadline = DateTime.Now.AddMonths(2), 
-                    MatchScore = 0 
-                }
-            };
-
-            if (mockNewOpps.Count > 0)
-            {
-                db.Opportunities.AddRange(mockNewOpps);
-                await db.SaveChangesAsync(stoppingToken);
-            }
+            // 2. Hitta nya utlysningar
+            // TODO: Implementera verklig API-anrop för att hämta utlysningar (t.ex. STIM, Vinnova, EU)
+            // För tillfället lägg till manuellt i databasen via migration eller admin-panel.
+            _logger.LogInformation("Inga nya utlysningar att importera (mock-data inaktiverat).");
 
             // 3. Kör den regelbaserade matchningen
             await matchingService.UpdateMatchesAsync();
