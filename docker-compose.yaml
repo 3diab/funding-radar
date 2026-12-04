@@ -18,9 +18,6 @@ services:
       - ConnectionStrings__DefaultConnection=Host=epgdxst46gm9nscr5vwleugm;Port=5432;Database=fundingradar;Username=postgres;Password=2nsQfdlKOBIG73pOXrRyxxHws2MZAd3DFzYAdrz8d4Q0wNcpMEh1JrntZQ0e7Vlj;
       - TZ=Europe/Stockholm
       - ASPNETCORE_URLS=http://+:5000
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4
     depends_on:
       - funding-radar-db
 

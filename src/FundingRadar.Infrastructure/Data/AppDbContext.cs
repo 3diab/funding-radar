@@ -10,13 +10,4 @@ public class AppDbContext : DbContext
     public DbSet<Opportunity> Opportunities { get; set; }
     public DbSet<CompanyProfile> CompanyProfiles { get; set; }
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        base.OnModelCreating(modelBuilder);
-        
-        // Konfiguration för pgvector (tsvector)
-        modelBuilder.Entity<Opportunity>()
-            .HasIndex(o => o.VectorEmbedding)
-            .HasMethod("hnsw");
-    }
 }

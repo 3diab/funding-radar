@@ -22,6 +22,11 @@ builder.Services.AddSwaggerGen();
 
 // Bakgrundstjänst för att hitta utlysningar
 builder.Services.AddHostedService<DiscoveryWorker>();
+builder.Services.AddHttpClient<VinnovaImporter>(client =>
+{
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    client.Timeout = TimeSpan.FromMinutes(3);
+});
 
 // Matchningstjänst
 builder.Services.AddScoped<MatchingService>();

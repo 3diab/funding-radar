@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -28,58 +26,44 @@ public class DiscoveryWorker : BackgroundService
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var now = DateTime.Now;
-            
-            // Planera för 05:00 varje morgon
-            var nextRun = DateTime.Today.AddHours(5);
-            if (now > nextRun)
-            {
-                nextRun = nextRun.AddDays(1);
-            }
-
-            var waitTime = nextRun - now;
-            _logger.LogInformation($"Funding Radar Startar. Nästa uppdatering: {nextRun:yyyy-MM-dd HH:mm} (Väntar {waitTime}).");
-
-            if (waitTime.TotalSeconds > 0)
-            {
-                await Task.Delay(waitTime, stoppingToken);
-            }
-
-            _logger.LogInformation("Startar daglig uppdatering och matchning...");
-
+            var retryDelay = TimeSpan.FromMinutes(5);
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var importer = scope.ServiceProvider.GetRequiredService<VinnovaImporter>();
                 var matchingService = scope.ServiceProvider.GetRequiredService<MatchingService>();
 
-                // 1. Skapa/Fyll företagsprofilen med godkända nyckelord
-                if (!await db.CompanyProfiles.AnyAsync())
-            {
-                db.CompanyProfiles.Add(new CompanyProfile 
-                { 
-                    CompanyName = "3D Interactive Stockholm AB",
-                    Keywords = "Gaussian Splatting; Gaming; Spelutveckling; 3D; Immersive; Unity; Unreal Engine; AR; VR; MR; Digital Twin; Photogrammetry; Point Cloud; Real-time rendering; Spatial computing; Nackademin; Tecosa; Global Game Jam; Industrial Simulation; Training Simulation; Geospatial 3D; BIM", 
-                    Description = "Vi utvecklar 3D-lösningar, spel och immersive tech för industri och utbildning." 
-                });
-                await db.SaveChangesAsync(stoppingToken);
-                _logger.LogInformation("Företagsprofil uppdaterad med nya nyckelord.");
+                await db.Database.EnsureCreatedAsync(stoppingToken);
+                if (!await db.CompanyProfiles.AnyAsync(stoppingToken))
+                {
+                    db.CompanyProfiles.Add(new CompanyProfile
+                    {
+                        CompanyName = "3D Interactive Stockholm AB",
+                        Keywords = "Gaussian Splatting; Gaming; Spelutveckling; 3D; Immersive; Unity; Unreal Engine; AR; VR; MR; Digital Twin; Photogrammetry; Point Cloud; Real-time rendering; Spatial computing; Nackademin; Tecosa; Global Game Jam; Industrial Simulation; Training Simulation; Geospatial 3D; BIM",
+                        Description = "Vi utvecklar 3D-lösningar, spel och immersive tech för industri och utbildning."
+                    });
+                    await db.SaveChangesAsync(stoppingToken);
+                }
+
+                await importer.ImportAsync(stoppingToken);
+                await matchingService.UpdateMatchesAsync();
+                var now = DateTime.Now;
+                var nextRun = now.Date.AddHours(5);
+                if (nextRun <= now)
+                    nextRun = nextRun.AddDays(1);
+                retryDelay = nextRun - now;
             }
-
-            // 2. Hitta nya utlysningar
-            // TODO: Implementera verklig API-anrop för att hämta utlysningar (t.ex. STIM, Vinnova, EU)
-            // För tillfället lägg till manuellt i databasen via migration eller admin-panel.
-            _logger.LogInformation("Inga nya utlysningar att importera (mock-data inaktiverat).");
-
-            // 3. Kör den regelbaserade matchningen
-            await matchingService.UpdateMatchesAsync();
-
-            _logger.LogInformation("Dagens uppdatering klar!");
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Fel vid daglig uppdatering (ignorerat, försöker igen nästa cykel)");
+                _logger.LogError(ex, "Uppdatering misslyckades. Försöker igen om fem minuter.");
             }
+
+            await Task.Delay(retryDelay, stoppingToken);
         }
     }
 }
