@@ -10,7 +10,17 @@ public class Opportunity
     public string SourceUrl { get; set; } = string.Empty;
     public string SourceName { get; set; } = string.Empty; // t.ex. "EU Portal", "Vinnova"
     public DateTime? Deadline { get; set; }
+    public DateTime? OpensAt { get; set; }
     public decimal? TotalBudget { get; set; }
+    public decimal? GrantAmount { get; set; }
+    public decimal? GrantMinimum { get; set; }
+    public string? GrantCurrency { get; set; }
+    public string? GrantScope { get; set; }
+    public bool GrantIsEstimate { get; set; }
+    public decimal? FundingRate { get; set; }
+    public decimal? CoFundingRate { get; set; }
+    public string? FundingNote { get; set; }
+    public bool DeadlineDateOnly { get; set; }
     
     // AI & Matchning
     public double? MatchScore { get; set; }

@@ -13,6 +13,16 @@ interface Opportunity {
   sourceUrl: string;
   description: string;
   deadline: string | null;
+  deadlineDateOnly: boolean;
+  opensAt: string | null;
+  grantAmount: number | null;
+  grantMinimum: number | null;
+  grantCurrency: string | null;
+  grantScope: string | null;
+  grantIsEstimate: boolean;
+  fundingRate: number | null;
+  coFundingRate: number | null;
+  fundingNote: string | null;
   matchScore: number | null;
   reasonForMatch: string | null;
   status: string;
@@ -51,6 +61,31 @@ function sourceLink(value: string) {
   } catch {
     return null;
   }
+}
+
+const moneyFormat = new Intl.NumberFormat('sv-SE', { notation: 'compact', maximumFractionDigits: 2 });
+const percentFormat = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 2 });
+
+function grantAmount(opportunity: Opportunity) {
+  const { grantAmount: amount, grantMinimum, grantCurrency, grantIsEstimate } = opportunity;
+  if (amount == null || !grantCurrency) return null;
+  const maximum = moneyFormat.format(amount);
+  const range = grantMinimum != null && grantMinimum < amount
+    ? `${moneyFormat.format(grantMinimum)}–${maximum}` : maximum;
+  return `${grantIsEstimate ? 'Indikativt' : 'Upp till'} ${range} ${grantCurrency}`;
+}
+
+function FundingSummary({ opportunity }: { opportunity: Opportunity }) {
+  const amount = grantAmount(opportunity);
+  const own = opportunity.coFundingRate;
+  return (
+    <div className="funding-summary">
+      {amount && <strong>{amount}</strong>}
+      {amount && opportunity.grantScope && <span>{opportunity.grantScope}</span>}
+      {own != null && <span>Minst {percentFormat.format(own)} % medfinansiering</span>}
+      {!amount && own == null && <span>Se villkor</span>}
+    </div>
+  );
 }
 
 function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity; onClose: () => void }) {
@@ -113,7 +148,7 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
         <dl className="details-facts">
           <div>
             <dt>Sista ansökningsdag</dt>
-            <dd><Deadline value={opportunity.deadline} withTime /></dd>
+            <dd><Deadline value={opportunity.deadline} withTime={!opportunity.deadlineDateOnly} /></dd>
           </div>
           <div>
             <dt>Matchning</dt>
@@ -124,6 +159,16 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
             <dd>{statuses[opportunity.status] ?? opportunity.status}</dd>
           </div>
         </dl>
+        <section>
+          <h3>Finansiering</h3>
+          <FundingSummary opportunity={opportunity} />
+          {opportunity.fundingRate != null && (
+            <p>Stöd upp till {percentFormat.format(opportunity.fundingRate)} % av stödberättigande kostnader.</p>
+          )}
+          {(opportunity.fundingNote || requirements?.funding) && (
+            <p className="details-description">{opportunity.fundingNote || requirements?.funding}</p>
+          )}
+        </section>
         <section className="eligibility">
           <h3>Vem kan söka och vilka parter krävs?</h3>
           <p>{requirements?.eligibility || (requirementsDone
@@ -138,7 +183,6 @@ function OpportunityDetails({ opportunity, onClose }: { opportunity: Opportunity
             </ul>
           </section>
         )}
-        {requirements?.funding && <><h3>Hur mycket kan ni söka?</h3><p>{requirements.funding}</p></>}
         <h3>Om utlysningen</h3>
         <p className="details-description">{opportunity.description?.trim() || requirements?.scope || 'Källan har ingen beskrivning.'}</p>
         {opportunity.reasonForMatch && (
@@ -215,12 +259,17 @@ function Portal({ lock }: { lock: () => void }) {
         return;
       }
       if (!response.ok) throw new Error('Refresh failed');
-      const { liveImportSucceeded } = await response.json();
+      const { liveImportSucceeded, failedSources } = await response.json();
       setOpportunities(await fetchOpportunities());
       setError(false);
-      setRefreshMessage(liveImportSucceeded
-        ? 'Sökningen är klar. Inkorgen har uppdaterats.'
-        : 'Ny data kunde inte hämtas. Inkorgen visar de sparade utlysningarna.');
+      if (liveImportSucceeded && failedSources?.length) {
+        setRefreshMessage(`Inkorgen har uppdaterats. Ofullständig hämtning från ${failedSources.join(', ')}.`);
+      } else {
+        setRefreshMessage(liveImportSucceeded
+          ? 'Sökningen är klar. Inkorgen har uppdaterats.'
+          : failedSources?.length === 0 ? 'Inga automatiska källor är aktiva.'
+            : 'Ny data kunde inte hämtas. Inkorgen visar de sparade utlysningarna.');
+      }
     } catch {
       setRefreshMessage('Uppdateringen kunde inte slutföras. Försök igen.');
     } finally {
@@ -291,6 +340,7 @@ function Portal({ lock }: { lock: () => void }) {
                     <th scope="col" role="columnheader">Utlysning</th>
                     <th scope="col" role="columnheader">Källa</th>
                     <th scope="col" role="columnheader">Sista ansökningsdag</th>
+                    <th scope="col" role="columnheader">Finansiering</th>
                     <th scope="col" role="columnheader">Matchning</th>
                     <th scope="col" role="columnheader">Status</th>
                   </tr>
@@ -317,6 +367,12 @@ function Portal({ lock }: { lock: () => void }) {
                         <td role="cell">
                           <span className="mobile-label" aria-hidden="true">Sista ansökningsdag</span>
                           <Deadline value={opportunity.deadline} />
+                          {opportunity.opensAt && new Date(opportunity.opensAt).getTime() > Date.now() &&
+                            <span className="opening-date">Öppnar <Deadline value={opportunity.opensAt} /></span>}
+                        </td>
+                        <td role="cell">
+                          <span className="mobile-label" aria-hidden="true">Finansiering</span>
+                          <FundingSummary opportunity={opportunity} />
                         </td>
                         <td role="cell">
                           <span className="mobile-label" aria-hidden="true">Matchning</span>

@@ -1,6 +1,8 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -19,10 +21,10 @@ public class DiscoveryWorker(
     IHostApplicationLifetime lifetime) : BackgroundService
 {
     private readonly object _runLock = new();
-    private Task<bool>? _activeRun;
+    private Task<DiscoveryResult>? _activeRun;
     private DateTimeOffset _nextManualRun;
 
-    public Task<bool>? RequestRefresh()
+    public Task<DiscoveryResult>? RequestRefresh()
     {
         lock (_runLock)
         {
@@ -42,7 +44,7 @@ public class DiscoveryWorker(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            Task<bool> run;
+            Task<DiscoveryResult> run;
             lock (_runLock)
             {
                 if (_activeRun is not { IsCompleted: false })
@@ -50,9 +52,9 @@ public class DiscoveryWorker(
                 run = _activeRun;
             }
 
-            var live = await run.WaitAsync(stoppingToken);
+            var result = await run.WaitAsync(stoppingToken);
             var delay = TimeSpan.FromMinutes(5);
-            if (live)
+            if (result.FailedSources.Length == 0)
             {
                 var now = DateTime.Now;
                 var nextRun = now.Date.AddHours(5);
@@ -65,7 +67,7 @@ public class DiscoveryWorker(
         }
     }
 
-    private async Task<bool> RunDiscoveryAsync(CancellationToken cancellationToken)
+    private async Task<DiscoveryResult> RunDiscoveryAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -76,8 +78,10 @@ public class DiscoveryWorker(
 
             await db.Database.EnsureCreatedAsync(cancellationToken);
             await scope.ServiceProvider.GetRequiredService<SourceCatalog>().EnsureAsync(cancellationToken);
-            if (!await db.FundingSources.AnyAsync(source => source.Active && source.Kind == "vinnova", cancellationToken))
-                return true;
+            var active = await db.FundingSources.Where(source => source.Active)
+                .Select(source => source.Kind).ToListAsync(cancellationToken);
+            if (!active.Contains("vinnova") && !active.Contains("eu"))
+                return new(false, []);
             if (!await db.CompanyProfiles.AnyAsync(cancellationToken))
             {
                 db.CompanyProfiles.Add(new CompanyProfile
@@ -89,9 +93,17 @@ public class DiscoveryWorker(
                 await db.SaveChangesAsync(cancellationToken);
             }
 
-            var live = await importer.ImportAsync(cancellationToken);
+            var vinnovaLive = active.Contains("vinnova") &&
+                await RunSourceAsync("Vinnova", importer.ImportAsync, cancellationToken);
+            db.ChangeTracker.Clear();
+            var euLive = active.Contains("eu") && await RunSourceAsync("EU Funding & Tenders",
+                scope.ServiceProvider.GetRequiredService<EuropeanFundingImporter>().ImportAsync, cancellationToken);
+            db.ChangeTracker.Clear();
             await matchingService.UpdateMatchesAsync(cancellationToken);
-            return live;
+            var failed = new List<string>();
+            if (active.Contains("vinnova") && !vinnovaLive) failed.Add("Vinnova");
+            if (active.Contains("eu") && !euLive) failed.Add("EU Funding & Tenders");
+            return new(vinnovaLive || euLive, failed.ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -100,7 +112,21 @@ public class DiscoveryWorker(
         catch (Exception ex)
         {
             logger.LogError(ex, "Sökningen efter utlysningar misslyckades.");
+            return new(false, ["Funding Radar"]);
+        }
+    }
+
+    private async Task<bool> RunSourceAsync(string source, Func<CancellationToken, Task<bool>> import,
+        CancellationToken cancellationToken)
+    {
+        try { return await import(cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Källan {Source} kunde inte uppdateras.", source);
             return false;
         }
     }
+
+    public sealed record DiscoveryResult(bool LiveImportSucceeded, string[] FailedSources);
 }

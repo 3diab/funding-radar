@@ -27,6 +27,7 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<SourceCatalog>();
 builder.Services.AddHttpClient<VinnovaRequirements>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient<EuropeanFundingImporter>(client => client.Timeout = TimeSpan.FromSeconds(25));
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
     options.Cookie.Name = "__Secure-FundingRadar";
@@ -66,6 +67,26 @@ builder.Services.AddHttpClient<VinnovaImporter>(client =>
 builder.Services.AddScoped<MatchingService>();
 
 var app = builder.Build();
+
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.EnsureCreatedAsync();
+    await db.Database.ExecuteSqlRawAsync("""
+        ALTER TABLE "Opportunities"
+          ADD COLUMN IF NOT EXISTS "GrantAmount" numeric,
+          ADD COLUMN IF NOT EXISTS "OpensAt" timestamptz,
+          ADD COLUMN IF NOT EXISTS "GrantMinimum" numeric,
+          ADD COLUMN IF NOT EXISTS "GrantCurrency" text,
+          ADD COLUMN IF NOT EXISTS "GrantScope" text,
+          ADD COLUMN IF NOT EXISTS "GrantIsEstimate" boolean NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS "FundingRate" numeric,
+          ADD COLUMN IF NOT EXISTS "CoFundingRate" numeric,
+          ADD COLUMN IF NOT EXISTS "FundingNote" text,
+          ADD COLUMN IF NOT EXISTS "DeadlineDateOnly" boolean NOT NULL DEFAULT FALSE;
+        """);
+    await scope.ServiceProvider.GetRequiredService<SourceCatalog>().EnsureAsync(default);
+}
 
 if (app.Environment.IsDevelopment())
 {

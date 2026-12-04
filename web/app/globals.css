@@ -525,3 +525,24 @@ time,
 @media (max-width: 40rem) {
   .source-form { grid-template-columns: minmax(0, 1fr); }
 }
+
+.funding-summary {
+  display: grid;
+  gap: .125rem;
+  white-space: normal;
+}
+.funding-summary strong {
+  color: var(--fjord);
+  font-weight: 700;
+}
+.funding-summary span,
+.opening-date {
+  color: var(--sten);
+  font-size: .8125rem;
+}
+.opening-date { display: block; }
+.details-body .funding-summary { margin-bottom: .375rem; }
+.details-body .funding-summary + p { margin-top: .375rem; }
+@media (min-width: 52.01rem) {
+  tbody th { width: 40%; }
+}

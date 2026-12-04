@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Infrastructure.Data;
@@ -17,20 +19,25 @@ public class MatchingService
         var profile = await _db.CompanyProfiles.FirstOrDefaultAsync(cancellationToken);
         if (profile == null) return;
 
-        var keywords = profile.Keywords.ToLower().Split([';', ','], StringSplitOptions.RemoveEmptyEntries);
+        var keywords = profile.Keywords.Split([';', ','], StringSplitOptions.RemoveEmptyEntries)
+            .Concat(["AI", "artificial intelligence", "generative AI", "XR", "extended reality", "augmented reality",
+                "virtual reality", "video games", "Gaussian splats", "3D reconstruction", "hackathon", "game jam"])
+            .Select(keyword => keyword.Trim()).Where(keyword => keyword.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var opportunities = await _db.Opportunities.ToListAsync(cancellationToken);
 
         foreach (var opp in opportunities)
         {
-            var searchText = (opp.Title + " " + opp.Description).ToLower();
+            var searchText = opp.Title + " " + opp.Description;
             int matches = 0;
             
             foreach (var keyword in keywords)
             {
-                if (string.IsNullOrWhiteSpace(keyword)) continue;
-                
                 // Kollar om nyckelordet finns i texten
-                if (searchText.Contains(keyword.Trim().ToLower()))
+                if (keyword.Length <= 3
+                    ? Regex.IsMatch(searchText, @"(?<![\p{L}\p{N}])" + Regex.Escape(keyword) + @"(?![\p{L}\p{N}])",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                    : searchText.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                 {
                     matches++;
                 }

@@ -49,8 +49,7 @@ public class OpportunitiesController : ControllerBase
         if (run == null)
             return StatusCode(429);
 
-        var liveImportSucceeded = await run.WaitAsync(cancellationToken);
-        return Ok(new { liveImportSucceeded });
+        return Ok(await run.WaitAsync(cancellationToken));
     }
 
     [HttpGet("{id:long}/requirements")]

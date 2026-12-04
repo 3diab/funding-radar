@@ -9,6 +9,15 @@ interface FundingSource {
   kind: string;
 }
 
+const sourceKinds: Record<string, string> = {
+  vinnova: 'Automatisk bevakning',
+  eu: 'Automatisk bevakning',
+  funding: 'Finansiering · manuell bevakning',
+  loan: 'Lån · manuell bevakning',
+  event: 'Hackathon eller game jam · manuell bevakning',
+  partner: 'Forsknings- eller samverkanspartner',
+};
+
 async function listSources(signal?: AbortSignal): Promise<FundingSource[]> {
   const response = await fetch('/api/sources', { cache: 'no-store', signal });
   if (!response.ok) throw new Error('Källorna kunde inte hämtas.');
@@ -87,7 +96,7 @@ export function Sources() {
             <li key={source.id}>
               <div>
                 <a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a>
-                <span>{source.kind === 'vinnova' ? 'Automatisk bevakning' : 'Sparad länk'}</span>
+                <span>{sourceKinds[source.kind] ?? 'Sparad länk'}</span>
               </div>
               <button type="button" className="refresh-button" disabled={pending}
                 aria-label={'Ta bort ' + source.name} onClick={() => remove(source)}>Ta bort</button>

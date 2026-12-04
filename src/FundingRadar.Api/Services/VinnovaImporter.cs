@@ -98,6 +98,9 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
             if (!website || string.IsNullOrWhiteSpace(stored.Description))
                 stored.Description = round.Beskrivning ?? string.Empty;
             stored.Deadline = deadline;
+            if (opening.HasValue) stored.OpensAt = opening;
+            FundingTerms.ApplyVinnova(stored, round.Funding ??
+                round.WebTextLista?.FirstOrDefault(section => section.TextID == "3")?.TextSv);
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -154,7 +157,8 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
             }
 
             var description = info.Description1 ?? hit.Teaser;
-            rounds.Add(new ApplicationRound(reference, hit.Heading, description, null, localDeadline, 1));
+            rounds.Add(new ApplicationRound(reference, hit.Heading, description, null, localDeadline, 1,
+                Funding: info.Description3));
         }
 
         if (listing.FindHitList.Any(hit => hit.UtlysningSearchFindHit?.AnsokomgangStatus == "is-open") && rounds.Count == 0)
@@ -172,10 +176,14 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
 
     private sealed record ApplicationRound(
         string? Diarienummer, string? Titel, string? Beskrivning,
-        DateTime? Oppningsdatum, DateTime? Stangningsdatum, int? Publik);
+        DateTime? Oppningsdatum, DateTime? Stangningsdatum, int? Publik,
+        WebText[]? WebTextLista = null, string? Funding = null);
+
+    private sealed record WebText(string? TextID, string? TextSv);
 
     private sealed record WebsiteListing(WebsiteHit[]? FindHitList, int TotalCount, string? ErrorMessage);
     private sealed record WebsiteHit(string? Heading, string? Teaser, string? Url, WebsiteCall? UtlysningSearchFindHit);
     private sealed record WebsiteCall(
-        string? AoDiarienummer, string? AnsokomgangStatus, string? AnsokomgangStatusDate, string? Description1);
+        string? AoDiarienummer, string? AnsokomgangStatus, string? AnsokomgangStatusDate,
+        string? Description1, string? Description3);
 }

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Infrastructure.Data;
@@ -8,6 +9,36 @@ namespace FundingRadar.Api.Services;
 public class SourceCatalog(AppDbContext db)
 {
     public const string VinnovaUrl = "https://www.vinnova.se/sok-finansiering/hitta-finansiering/";
+    private static readonly (string Name, string Url, string Kind)[] Seeds =
+    [
+        ("Vinnova", VinnovaUrl, "vinnova"),
+        ("EU Funding & Tenders · Horizon Europe, EIC, Digital Europe och Creative Europe MEDIA",
+            "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals", "eu"),
+        ("Tillväxtverket · Regionalfonden", "https://tillvaxtverket.se/tillvaxtverket/sokfinansiering/planeradeutlysningar.1954.html", "funding"),
+        ("Svenska ESF-rådet · ESF+", "https://www.esf.se/utlysningar/", "funding"),
+        ("Region Stockholm · Regional utveckling", "https://www.regionstockholm.se/regional-utveckling/finansiering-och-stod-for-regional-utveckling/", "funding"),
+        ("Almi · Innovationslån", "https://www.almi.se/lan-finansiering/innovationslan/", "loan"),
+        ("Business Region Göteborg · Finansieringsrådgivning", "https://www.businessregiongoteborg.se/foretagande/finansiering", "partner"),
+        ("Västra Götalandsregionen · Företagsstöd", "https://www.vgregion.se/regional-utveckling/omraden/naringsliv/foretagsfinansiering/sa-arbetar-vgr-med-foretagsfinansiering/", "funding"),
+        ("Eureka · Eurostars", "https://www.eurekanetwork.org/programmes-and-calls/eurostars/", "funding"),
+        ("Nordic Innovation", "https://www.nordicinnovation.org/", "funding"),
+        ("Nordic Innovation House", "https://www.nordicinnovationhouse.com/", "partner"),
+        ("Region Skåne · Affärsutvecklingscheckar", "https://utveckling.skane.se/regional-utveckling/verksamhetsomraden/naringsliv/affarsutvecklingscheckar", "funding"),
+        ("KK-stiftelsen · Spelutvecklingsforskning", "https://www.kks.se/program/centrum-for-spelutvecklingsforskning/", "partner"),
+        ("Knut och Alice Wallenbergs Stiftelse", "https://kaw.wallenberg.org/", "funding"),
+        ("Handelsbankens forskningsstiftelser · Samhällsvetenskap", "https://www.forskningsstiftelserna.handelsbanken.se/sv/", "funding"),
+        ("Sverige-Amerika Stiftelsen · Forskningsstipendier", "https://sweamfo.se/en/about-us/", "funding"),
+        ("European Digital Innovation Hubs", "https://european-digital-innovation-hubs.ec.europa.eu/edih-catalogue", "partner"),
+        ("Global Game Jam", "https://globalgamejam.org/", "event"),
+        ("Nordic Game Jam", "https://nordicgamejam.com/", "event"),
+        ("NASA Space Apps Challenge", "https://www.spaceappschallenge.org/", "event"),
+        ("Game Habitat", "https://gamehabitat.se/about", "partner"),
+        ("AI Sweden · Partnernätverk", "https://www.ai.se/en/partnership", "partner"),
+        ("KTH · Visualization Studio (VIC)", "https://www.kth.se/cst/resenvstruct/vicstudio", "partner"),
+        ("InfraVis · 3D, punktmoln och forskningsvisualisering", "https://infravis.se/services-resources/", "partner"),
+        ("RISE · EU SME Support", "https://www.ri.se/sv/systeminnovation/innovationsledning/projekt/stod-for-sme-bolag-att-soka-finansiering-inom-eu-och", "partner"),
+        ("Enterprise Europe Network · Partnersök", "https://een.ec.europa.eu/partnering-opportunities", "partner")
+    ];
 
     public Task EnsureAsync(CancellationToken cancellationToken) => db.Database.ExecuteSqlInterpolatedAsync($"""
         SELECT pg_advisory_xact_lock(823157451);
@@ -19,7 +50,9 @@ public class SourceCatalog(AppDbContext db)
             "Active" boolean NOT NULL
         );
         INSERT INTO "FundingSources" ("Name", "Url", "Kind", "Active")
-        VALUES ('Vinnova', {VinnovaUrl}, 'vinnova', TRUE)
+        SELECT name, url, kind, TRUE
+        FROM unnest({Seeds.Select(item => item.Name).ToArray()}, {Seeds.Select(item => item.Url).ToArray()},
+            {Seeds.Select(item => item.Kind).ToArray()}) AS seed(name, url, kind)
         ON CONFLICT ("Url") DO NOTHING;
         """, cancellationToken);
 }
