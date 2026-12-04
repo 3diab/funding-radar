@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Api.Services;
@@ -49,34 +48,15 @@ public class WeeklyDigest(DigestMail mail, IServiceScopeFactory scopes, ILogger<
         var rows = await db.Opportunities.AsNoTracking()
             .Where(item => item.CreatedAt >= since && item.CreatedAt < cutoff && item.SourceName != "STIM (mock)")
             .OrderByDescending(item => item.MatchScore).ThenBy(item => item.Title)
-            .Select(item => new { item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.MatchScore })
+            .Select(item => new DigestOpportunity(item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.MatchScore))
             .ToListAsync(cancellationToken);
-        var localEnd = TimeZoneInfo.ConvertTimeFromUtc(cutoff, DigestMail.Stockholm);
-        var localStart = TimeZoneInfo.ConvertTimeFromUtc(since, DigestMail.Stockholm);
-        var subject = $"Funding Radar – veckosammanfattning {localEnd:yyyy-MM-dd}";
-        var body = new StringBuilder()
-            .AppendLine($"Period: {localStart:yyyy-MM-dd HH:mm} till {localEnd:yyyy-MM-dd HH:mm} (svensk tid).")
-            .AppendLine($"Nya utlysningar: {rows.Count}").AppendLine();
-        if (rows.Count == 0) body.AppendLine("Ingen ny utlysning hittades under perioden.");
-        foreach (var item in rows)
-        {
-            body.AppendLine(item.Title).AppendLine($"Källa: {item.SourceName}");
-            if (item.Deadline is DateTime deadline)
-                body.AppendLine($"Sista ansökningsdag: {TimeZoneInfo.ConvertTimeFromUtc(deadline, DigestMail.Stockholm):yyyy-MM-dd}");
-            if (item.MatchScore is double score)
-                body.AppendLine($"Matchning: {Math.Round(score)} %");
-            if (Uri.TryCreate(item.SourceUrl, UriKind.Absolute, out var source) &&
-                source.Scheme == "https" && source.Host != "data.vinnova.se")
-                body.AppendLine(source.AbsoluteUri);
-            body.AppendLine();
-        }
-        body.AppendLine("Öppna inkorgen: https://fundingradar.node2.3dinteractive.cloud/");
+        var content = DigestContent.Create(since, cutoff, rows);
 
         foreach (var id in recipientIds)
-            await SendToRecipientAsync(db, id, cutoff, subject, body.ToString(), cancellationToken);
+            await SendToRecipientAsync(db, id, cutoff, content, cancellationToken);
     }
 
-    private async Task SendToRecipientAsync(AppDbContext db, long id, DateTime cutoff, string subject, string body,
+    private async Task SendToRecipientAsync(AppDbContext db, long id, DateTime cutoff, DigestContent content,
         CancellationToken cancellationToken)
     {
         try
@@ -89,7 +69,7 @@ public class WeeklyDigest(DigestMail mail, IServiceScopeFactory scopes, ILogger<
             if (recipients.Count == 0 || await db.DigestDeliveries.AnyAsync(
                 delivery => delivery.RecipientId == id && delivery.WeekEnd == cutoff, cancellationToken)) return;
 
-            await mail.SendAsync(recipients[0].Email, subject, body, cancellationToken);
+            await mail.SendAsync(recipients[0].Email, content, cancellationToken);
             db.DigestDeliveries.Add(new DigestDelivery { RecipientId = id, WeekEnd = cutoff });
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

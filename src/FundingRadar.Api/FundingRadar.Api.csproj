@@ -16,6 +16,7 @@
     <ProjectReference Include="../FundingRadar.Infrastructure/FundingRadar.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets/3di-logo-email.png" LogicalName="FundingRadar.EmailLogo" />
     <Content Update="vinnova-bootstrap.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

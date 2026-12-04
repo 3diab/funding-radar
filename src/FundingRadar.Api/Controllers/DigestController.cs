@@ -3,7 +3,6 @@
 using System;
 using System.Linq;
 using System.Net.Mail;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Api.Services;
@@ -62,35 +61,17 @@ public class DigestController(AppDbContext db, DigestMail mail) : ControllerBase
         if (recipients.Count == 0)
             return BadRequest(new { message = "Inga mottagare har lagts till." });
 
-        var since = DigestMail.PreviousCutoff(DateTime.UtcNow);
         var cutoff = DigestMail.LatestCutoff(DateTime.UtcNow);
-        var weeks = await db.Opportunities.AsNoTracking()
+        var since = DigestMail.PreviousCutoff(cutoff);
+        var opportunities = await db.Opportunities.AsNoTracking()
             .Where(item => item.CreatedAt >= since && item.CreatedAt < cutoff && item.SourceName != "STIM (mock)")
-            .Select(item => new { item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.MatchScore })
+            .OrderByDescending(item => item.MatchScore).ThenBy(item => item.Title)
+            .Select(item => new DigestOpportunity(item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.MatchScore))
             .ToListAsync(cancellationToken);
 
-        var localEnd = TimeZoneInfo.ConvertTimeFromUtc(cutoff, DigestMail.Stockholm);
-        var localStart = TimeZoneInfo.ConvertTimeFromUtc(since, DigestMail.Stockholm);
-        var subject = $"Funding Radar – testutskick {localEnd:yyyy-MM-dd}";
-        var body = new StringBuilder()
-            .AppendLine($"Period: {localStart:yyyy-MM-dd HH:mm} till {localEnd:yyyy-MM-dd HH:mm} (svensk tid).")
-            .AppendLine($"Nya utlysningar: {weeks.Count}").AppendLine()
-            .AppendLine("Detta är ett testutskick.").AppendLine();
-        foreach (var w in weeks)
-        {
-            body.AppendLine(w.Title).AppendLine($"Källa: {w.SourceName}");
-            if (w.Deadline is DateTime dl)
-                body.AppendLine($"Sista ansökningsdag: {TimeZoneInfo.ConvertTimeFromUtc(dl, DigestMail.Stockholm):yyyy-MM-dd}");
-            if (w.MatchScore is double score)
-                body.AppendLine($"Matchning: {Math.Round(score)} %");
-            if (Uri.TryCreate(w.SourceUrl, UriKind.Absolute, out var source) && source.Scheme == "https")
-                body.AppendLine(source.AbsoluteUri);
-            body.AppendLine();
-        }
-        body.AppendLine("Öppna inkorgen: https://fundingradar.node2.3dinteractive.cloud/");
-
-        foreach (var r in recipients)
-            await mail.SendAsync(r.Email, subject, body.ToString(), cancellationToken);
+        var content = DigestContent.Create(since, cutoff, opportunities, test: true);
+        foreach (var recipient in recipients)
+            await mail.SendAsync(recipient.Email, content, cancellationToken);
 
         return Ok(new { message = $"Testutskick skickat till {recipients.Count} mottagare." });
     }

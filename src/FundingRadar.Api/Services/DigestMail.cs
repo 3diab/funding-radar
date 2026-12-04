@@ -4,6 +4,8 @@ using System;
 using System.Globalization;
 using System.Net;
 using System.Net.Mail;
+using System.Net.Mime;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
@@ -34,13 +36,28 @@ public class DigestMail(IConfiguration configuration)
     private static DateTime ShiftCutoff(DateTime utcCutoff, int days) =>
         TimeZoneInfo.ConvertTimeToUtc(TimeZoneInfo.ConvertTimeFromUtc(utcCutoff, Stockholm).AddDays(days), Stockholm);
 
-    public async Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken)
+    internal async Task SendAsync(string recipient, DigestContent content, CancellationToken cancellationToken)
     {
         using var client = new SmtpClient(_smtp["Host"]!,
             int.Parse(_smtp["Port"]!, CultureInfo.InvariantCulture)) { EnableSsl = true };
         if (!string.IsNullOrWhiteSpace(_smtp["Username"]))
             client.Credentials = new NetworkCredential(_smtp["Username"], _smtp["Password"]);
-        using var message = new MailMessage(_smtp["From"]!, recipient, subject, body);
+        using var message = new MailMessage(_smtp["From"]!, recipient)
+        {
+            Subject = content.Subject,
+            SubjectEncoding = Encoding.UTF8
+        };
+        message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
+            content.PlainText, Encoding.UTF8, MediaTypeNames.Text.Plain));
+        var html = AlternateView.CreateAlternateViewFromString(content.Html, Encoding.UTF8, MediaTypeNames.Text.Html);
+        message.AlternateViews.Add(html);
+        var logo = typeof(DigestMail).Assembly.GetManifestResourceStream("FundingRadar.EmailLogo")
+            ?? throw new InvalidOperationException("Funding Radar email logo is missing.");
+        html.LinkedResources.Add(new LinkedResource(logo, "image/png")
+        {
+            ContentId = DigestContent.LogoId,
+            TransferEncoding = TransferEncoding.Base64
+        });
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
         await client.SendMailAsync(message, timeout.Token);
