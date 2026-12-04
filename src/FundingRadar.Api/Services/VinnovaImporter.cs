@@ -24,9 +24,10 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
     public async Task<bool> ImportAsync(CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        // Use the previous calendar year so this full snapshot URL is stable across daily runs.
-        // The API filters by last modification, not by opening date.
-        var modifiedSince = new DateTime(now.Year - 1, 1, 1);
+        var hasStoredRounds = await db.Opportunities.AnyAsync(o => o.SourceName == SourceName, cancellationToken);
+        // Use a full fetch for an empty database. Once populated, re-read a rolling
+        // modification window so routine refreshes don't depend on the slow bulk endpoint.
+        var modifiedSince = hasStoredRounds ? now.AddDays(-60) : new DateTime(now.Year - 1, 1, 1);
         ApplicationRound[] rounds;
         var live = true;
         try
@@ -39,7 +40,7 @@ public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<Vinnova
                                     ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Vinnovas API kunde inte läsas. Försöker igen om fem minuter.");
-            if (await db.Opportunities.AnyAsync(o => o.SourceName == SourceName, cancellationToken))
+            if (hasStoredRounds)
                 return false;
 
             await using var snapshot = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "vinnova-bootstrap.json"));
