@@ -626,7 +626,6 @@ time,
 }
 .source-form label { display: grid; gap: .25rem; }
 .source-form select { min-width: 0; font: inherit; }
-.source-form.proposal-login { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
 .source-list { list-style: none; }
 .proposal-draft textarea {
   display: block;
@@ -643,7 +642,7 @@ time,
 .source-list a { color: var(--fjord); font-weight: 700; overflow-wrap: anywhere; }
 .source-list span { display: block; color: var(--sten); font-size: .875rem; }
 @media (max-width: 52rem) {
-  .source-form, .source-form.proposal-login { grid-template-columns: minmax(0, 1fr); }
+  .source-form { grid-template-columns: minmax(0, 1fr); }
 }
 
 .funding-summary {

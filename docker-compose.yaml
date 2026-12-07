@@ -23,8 +23,6 @@ services:
       - Smtp__From=${SMTP_FROM:-}
       - Smtp__Username=${SMTP_USERNAME:-}
       - Smtp__Password=${SMTP_PASSWORD:-}
-      - ProposalStudio__Username=${PROPOSAL_STUDIO_USERNAME:-}
-      - ProposalStudio__Password=${PROPOSAL_STUDIO_PASSWORD:-}
     depends_on:
       - funding-radar-db
 

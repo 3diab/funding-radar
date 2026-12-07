@@ -41,8 +41,8 @@ Use the public call fiche and an explicitly fictional concept, **Harbour Stories
 
 ## Implementation boundary
 
-Keep the tab in the current Coolify app. Require individual workspace access before ingesting confidential material. Store document originals, extracted text, citations, and drafts privately, and test that downloads and AI retrieval respect workspace access. Keep the company library separate from call-specific uploads.
+Keep the tab in the current Coolify app under Funding Radar’s existing shared access. Store document originals, extracted text, citations, and drafts privately, and verify that they are accessible only through the app’s authenticated routes. Keep the company library separate from call-specific uploads.
 
-The first build uses one named pilot account configured through the runtime variables `PROPOSAL_STUDIO_USERNAME` and `PROPOSAL_STUDIO_PASSWORD` (16–256 characters) and a separate four-hour cookie. The inbox session is also required. The sample draft is editable in memory and downloads as a labelled text file. This build has no document uploads, AI service, server-side draft storage, or team account management.
+The rehearsal uses the existing Funding Radar session. The sample draft is editable in memory and downloads as a labelled text file. This build has no document uploads, AI service, or server-side draft storage.
 
 Use public and synthetic material until 3DI decides whether proposal contents may leave its infrastructure. If inference must stay on-premises, record the Proxmox CPU, RAM, GPU and VRAM and evaluate a local model on the same rehearsal cases. Once private workspace access is verified, use an approved company profile and two or three redacted prior proposals to test retrieval and drafting.

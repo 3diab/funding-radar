@@ -1,31 +1,17 @@
 #nullable enable
 
-using System;
-using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Configuration;
 
 namespace FundingRadar.Api.Controllers;
 
 [ApiController]
 [Route("api/proposal-studio")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class ProposalStudioController(IConfiguration configuration) : ControllerBase
+public class ProposalStudioController : ControllerBase
 {
-    internal const string Scheme = "ProposalStudio";
-
     [HttpGet]
-    public async Task<IActionResult> Rehearsal()
+    public IActionResult Rehearsal()
     {
-        var session = await HttpContext.AuthenticateAsync(Scheme);
-        if (!session.Succeeded || !Configured || session.Principal?.Identity?.Name != configuration["ProposalStudio:Username"])
-            return Unauthorized(new { configured = Configured });
-
         return Ok(new
         {
             call = "Creative Europe MEDIA 2027 · Video games and immersive content",
@@ -42,33 +28,4 @@ public class ProposalStudioController(IConfiguration configuration) : Controller
             draft = "I den fiktiva övningen Harbour Stories XR utforskar besökaren en historisk hamn genom en sammanhängande interaktiv berättelse. Projektidén ska prövas i en första spelbar prototyp. Målmarknad, distributionspartner och rättigheter återstår att bekräfta."
         });
     }
-
-    [HttpPost("access")]
-    [EnableRateLimiting("unlock")]
-    [Consumes("application/json")]
-    public async Task<IActionResult> Unlock(Credentials request)
-    {
-        if (!Configured || request.Username != configuration["ProposalStudio:Username"] ||
-            request.Password is not { Length: > 0 and <= 256 } ||
-            !CryptographicOperations.FixedTimeEquals(Hash(request.Password), Hash(configuration["ProposalStudio:Password"]!)))
-            return Unauthorized(new { configured = Configured });
-
-        await HttpContext.SignInAsync(Scheme, new ClaimsPrincipal(
-            new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, request.Username!) }, Scheme)));
-        return NoContent();
-    }
-
-    [HttpDelete("access")]
-    public async Task<IActionResult> Lock()
-    {
-        await HttpContext.SignOutAsync(Scheme);
-        return NoContent();
-    }
-
-    private bool Configured => !string.IsNullOrWhiteSpace(configuration["ProposalStudio:Username"]) &&
-        configuration["ProposalStudio:Password"] is { Length: >= 16 and <= 256 };
-
-    private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
-
-    public sealed record Credentials(string? Username, string? Password);
 }
