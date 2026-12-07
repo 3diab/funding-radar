@@ -603,7 +603,7 @@ function Portal({ lock }: { lock: () => void }) {
       {tab === 'sources' && <Sources onKeywordsChanged={retry} />}
       {tab === 'digest' && <Digest />}
       <ProposalStudio opportunities={opportunities} selectedId={proposalCallId} onSelect={setProposalCallId}
-        hidden={tab !== 'proposals'} />
+        onOpenInbox={showInbox} hidden={tab !== 'proposals'} />
       <main className="shell inbox" hidden={tab !== 'inbox'}>
         <section aria-labelledby="inbox-title">
           <div className="section-heading">

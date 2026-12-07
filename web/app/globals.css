@@ -627,12 +627,6 @@ time,
 .source-form label { display: grid; gap: .25rem; }
 .source-form select { min-width: 0; font: inherit; }
 .source-list { list-style: none; }
-.proposal-draft select {
-  display: block;
-  width: 100%;
-  margin-top: .5rem;
-  font: inherit;
-}
 .company-library-form {
   display: grid;
   gap: .75rem;

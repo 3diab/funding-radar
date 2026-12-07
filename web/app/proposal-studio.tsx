@@ -30,10 +30,11 @@ function needsSave(draft: Draft) {
   return draft.content !== (draft.savedContent ?? '') && (draft.version > 0 || draft.content.trim().length > 0);
 }
 
-export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: {
+export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbox, hidden }: {
   opportunities: ProposalCall[] | null;
   selectedId: number | null;
   onSelect: (id: number | null) => void;
+  onOpenInbox: () => void;
   hidden: boolean;
 }) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
@@ -50,7 +51,9 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
   const liveCall = opportunities?.find(item => item.id === selectedId);
   const call = liveCall ?? (savedCall && { ...savedCall, id: savedCall.opportunityId, description: '' });
   const draft = selectedId === null ? undefined : drafts[selectedId];
-  useEffect(() => { if (selectedId !== null) setView('drafts'); }, [selectedId]);
+  useEffect(() => {
+    if (!hidden && selectedId !== null) setView('drafts');
+  }, [hidden, selectedId]);
   const hasChanges = Object.values(drafts).some(needsSave);
 
   useEffect(() => {
@@ -214,18 +217,11 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
         </ul>}
         {removeMessage && <p role="status">{removeMessage}</p>}
       </section>
-      <section className="notice proposal-draft">
-        <label htmlFor="proposal-call"><strong>Utlysning från inkorgen</strong></label>
-        <select id="proposal-call" className="refresh-button" value={liveCall?.id ?? ''}
-          disabled={!opportunities?.length}
-          onChange={event => onSelect(event.target.value ? Number(event.target.value) : null)}>
-          <option value="">Välj en utlysning</option>
-          {opportunities?.map(item => (
-            <option key={item.id} value={item.id}>{item.title} · {item.sourceName}</option>
-          ))}
-        </select>
-        {!opportunities?.length && <p>Inga utlysningar är tillgängliga från inkorgen just nu.</p>}
-      </section>
+      {selectedId === null && (
+        <p>
+          <button type="button" className="refresh-button" onClick={onOpenInbox}>Välj utlysning i inkorgen</button>
+        </p>
+      )}
       {call && (
         <section className="notice proposal-draft">
           <h3>{call.title}</h3>
