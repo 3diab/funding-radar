@@ -69,20 +69,19 @@ public class CompanyLibraryController(AppDbContext db) : ControllerBase
     }
 
     private BadRequestObjectResult InvalidEntry() =>
-        BadRequest(new { message = "Ange kategori, titel och innehåll. En källänk måste börja med http eller https." });
+        BadRequest(new { message = "Ange kategori och titel. En källänk måste börja med http eller https." });
 
     private static CompanyLibraryEntry? Validate(EntryInput input)
     {
         var title = input.Title?.Trim();
         if (input.Kind is not ("profile" or "project" or "proposal") ||
-            title is not { Length: > 0 and <= 200 } || input.Content is not { Length: <= 120_000 } content ||
-            string.IsNullOrWhiteSpace(content)) return null;
+            title is not { Length: > 0 and <= 200 } || input.Content?.Length > 120_000) return null;
 
         var source = input.SourceUrl?.Trim();
         if (!string.IsNullOrEmpty(source) && (source.Length > 2048 || !Uri.TryCreate(source, UriKind.Absolute, out var url) ||
             url.Scheme is not ("https" or "http") || url.UserInfo.Length != 0)) return null;
 
-        return new CompanyLibraryEntry { Kind = input.Kind, Title = title, Content = content,
+        return new CompanyLibraryEntry { Kind = input.Kind, Title = title, Content = input.Content ?? "",
             SourceUrl = string.IsNullOrEmpty(source) ? null : source, Approved = input.Approved };
     }
 

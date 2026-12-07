@@ -21,6 +21,11 @@ interface Entry extends Summary {
   sourceUrl: string | null;
   version: number;
 }
+interface Attachment {
+  id: number;
+  name: string;
+  size: number;
+}
 
 const categoryKeys = Object.keys(categories) as Kind[];
 const emptyEntry = (kind: Kind): Entry => ({
@@ -37,6 +42,8 @@ export function CompanyLibrary() {
   const [kind, setKind] = useState<Kind>('profile');
   const [rows, setRows] = useState<Summary[] | null>(null);
   const [editor, setEditor] = useState<Entry | null>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [files, setFiles] = useState<File[]>([]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [listError, setListError] = useState(false);
@@ -57,9 +64,15 @@ export function CompanyLibrary() {
     setPending(true);
     setMessage('');
     try {
-      const response = await fetch(`/api/company-library/${id}`, { cache: 'no-store' });
-      if (!response.ok) throw new Error();
-      setEditor(await response.json());
+      const [response, fileResponse] = await Promise.all([
+        fetch(`/api/company-library/${id}`, { cache: 'no-store' }),
+        fetch(`/api/company-library/${id}/files`, { cache: 'no-store' }),
+      ]);
+      if (!response.ok || !fileResponse.ok) throw new Error();
+      const [entry, attached] = await Promise.all([response.json(), fileResponse.json()]);
+      setFiles([]);
+      setAttachments(attached);
+      setEditor(entry);
     } catch {
       setMessage('Underlaget kunde inte öppnas.');
     } finally {
@@ -82,9 +95,26 @@ export function CompanyLibrary() {
         const result = await response.json().catch(() => null);
         throw new Error(result?.message ?? 'Underlaget kunde inte sparas.');
       }
-      const entry: Entry = await response.json();
+      let entry: Entry = await response.json();
       setRows(current => [entry, ...(current ?? []).filter(row => row.id !== entry.id)]);
       setKind(entry.kind);
+      setEditor(entry);
+      for (const file of files) {
+        const form = new FormData();
+        form.append('file', file);
+        const upload = await fetch(`/api/company-library/${entry.id}/files?version=${entry.version}`, {
+          method: 'POST', body: form,
+        });
+        if (!upload.ok) {
+          const result = await upload.json().catch(() => null);
+          throw new Error(`Underlaget är sparat. ${file.name} kunde inte laddas upp. ${result?.message ?? 'Försök igen.'}`);
+        }
+        const attached: Attachment & { version: number } = await upload.json();
+        entry = { ...entry, version: attached.version };
+        setEditor(entry);
+        setAttachments(current => [...current, attached]);
+        setFiles(current => current.filter(item => item !== file));
+      }
       setEditor(null);
       setMessage('Underlaget är sparat.');
     } catch (error) {
@@ -95,7 +125,7 @@ export function CompanyLibrary() {
   }
 
   async function remove() {
-    if (!editor?.id || !window.confirm(`Ta bort ”${editor.title}” från företagsunderlaget?`)) return;
+    if (!editor?.id || !window.confirm(`Ta bort ”${editor.title}” och dess bifogade filer från företagsunderlaget?`)) return;
     setPending(true);
     setMessage('');
     try {
@@ -114,6 +144,29 @@ export function CompanyLibrary() {
     }
   }
 
+  async function removeFile(file: Attachment) {
+    if (!editor || !window.confirm(`Ta bort filen ”${file.name}”?`)) return;
+    setPending(true);
+    setMessage('');
+    try {
+      const response = await fetch(`/api/company-library/${editor.id}/files/${file.id}?version=${editor.version}`, {
+        method: 'DELETE',
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.message ?? 'Filen kunde inte tas bort.');
+      }
+      const { version } = await response.json();
+      setEditor({ ...editor, version });
+      setAttachments(current => current.filter(item => item.id !== file.id));
+      setMessage('Filen är borttagen.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Filen kunde inte tas bort.');
+    } finally {
+      setPending(false);
+    }
+  }
+
   const shown = rows?.filter(row => row.kind === kind) ?? [];
   return (
     <section className="notice proposal-draft" aria-labelledby="company-library-heading">
@@ -122,6 +175,8 @@ export function CompanyLibrary() {
         <button type="button" className="refresh-button" disabled={pending || editor !== null || rows === null}
           onClick={() => {
             setMessage('');
+            setFiles([]);
+            setAttachments([]);
             setEditor(kind === 'profile' && shown.length === 0 ? reviewProfile : emptyEntry(kind));
           }}>Lägg till underlag</button>
       </div>
@@ -146,18 +201,42 @@ export function CompanyLibrary() {
       )}
       {editor && (
         <form className="company-library-form" onSubmit={save}>
-          <label>Titel<input value={editor.title} maxLength={200} required
+          <label>Titel<input value={editor.title} maxLength={200} required disabled={pending}
             onChange={event => setEditor({ ...editor, title: event.target.value })} /></label>
-          <label>Källänk (valfritt)<input type="url" value={editor.sourceUrl ?? ''} maxLength={2048}
+          <label>Källänk (valfritt)<input type="url" value={editor.sourceUrl ?? ''} maxLength={2048} disabled={pending}
             onChange={event => setEditor({ ...editor, sourceUrl: event.target.value })} /></label>
-          <label>{editor.kind === 'proposal' ? 'Ansökningstext' : 'Underlag'}
-            <textarea rows={7} value={editor.content} maxLength={120000} required
+          <label>{editor.kind === 'proposal' ? 'Ansökningstext (valfritt)' : 'Textunderlag (valfritt)'}
+            <textarea rows={7} value={editor.content} maxLength={120000} disabled={pending}
               onChange={event => setEditor({ ...editor, content: event.target.value })} />
           </label>
-          <label><input type="checkbox" checked={editor.approved}
+          <label>Bilagor<input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+            disabled={pending} aria-describedby="company-files-help" onChange={event => {
+              const picked = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              if (picked.some(file => file.size === 0 || file.size > 25 * 1024 * 1024)) {
+                setMessage('Filer måste vara större än 0 byte och högst 25 MB.');
+                return;
+              }
+              setFiles(current => [...current, ...picked]);
+              setMessage('');
+            }} /></label>
+          <p id="company-files-help">PDF och Office-filer upp till 25 MB per fil. Bilagorna laddas upp när du sparar.</p>
+          {(attachments.length > 0 || files.length > 0) && <ul className="source-list">
+            {attachments.map(file => <li key={file.id}>
+              <a href={`/api/company-library/${editor.id}/files/${file.id}`}>{file.name}</a>
+              <button type="button" className="refresh-button" disabled={pending}
+                onClick={() => void removeFile(file)}>Ta bort fil</button>
+            </li>)}
+            {files.map((file, index) => <li key={`${file.name}-${index}`}>
+              <span>{file.name} · Väntar på uppladdning</span>
+              <button type="button" className="refresh-button" disabled={pending}
+                onClick={() => setFiles(current => current.filter((_, position) => position !== index))}>Ta bort val</button>
+            </li>)}
+          </ul>}
+          <label><input type="checkbox" checked={editor.approved} disabled={pending}
             onChange={event => setEditor({ ...editor, approved: event.target.checked })} /> Godkänt för återanvändning</label>
           <div className="inbox-actions">
-            <button type="submit" className="refresh-button" disabled={pending}>Spara underlag</button>
+            <button type="submit" className="refresh-button" disabled={pending}>{pending ? 'Sparar…' : 'Spara underlag'}</button>
             <button type="button" className="refresh-button" disabled={pending}
               onClick={() => { setEditor(null); setMessage(''); }}>Avbryt</button>
             {editor.id > 0 && <button type="button" className="refresh-button" disabled={pending}

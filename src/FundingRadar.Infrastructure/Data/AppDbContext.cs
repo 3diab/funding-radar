@@ -14,6 +14,7 @@ public class AppDbContext : DbContext
     public DbSet<DigestDelivery> DigestDeliveries { get; set; }
     public DbSet<ProposalDraft> ProposalDrafts { get; set; }
     public DbSet<CompanyLibraryEntry> CompanyLibraryEntries { get; set; }
+    public DbSet<CompanyLibraryFile> CompanyLibraryFiles { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -22,6 +23,8 @@ public class AppDbContext : DbContext
         var draft = modelBuilder.Entity<ProposalDraft>();
         draft.HasKey(item => item.OpportunityId);
         draft.Property(item => item.OpportunityId).ValueGeneratedNever();
+        modelBuilder.Entity<CompanyLibraryFile>().HasOne<CompanyLibraryEntry>().WithMany()
+            .HasForeignKey(file => file.EntryId).OnDelete(DeleteBehavior.Cascade);
         var delivery = modelBuilder.Entity<DigestDelivery>();
         delivery.HasKey(row => new { row.RecipientId, row.WeekEnd });
         delivery.HasOne<DigestRecipient>().WithMany().HasForeignKey(row => row.RecipientId);
