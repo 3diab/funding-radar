@@ -22,7 +22,6 @@ public class SourceCatalog(AppDbContext db)
         ("Tillväxtverket · Regionalfonden", "https://tillvaxtverket.se/tillvaxtverket/sokfinansiering/planeradeutlysningar.1954.html", "funding"),
         ("Svenska ESF-rådet · ESF+", "https://www.esf.se/utlysningar/", "funding"),
         ("Region Stockholm · Regional utveckling", "https://www.regionstockholm.se/regional-utveckling/finansiering-och-stod-for-regional-utveckling/", "funding"),
-        ("Almi · Innovationslån", "https://www.almi.se/lan-finansiering/innovationslan/", "loan"),
         ("Business Region Göteborg · Finansieringsrådgivning", "https://www.businessregiongoteborg.se/foretagande/finansiering", "partner"),
         ("Västra Götalandsregionen · Företagsstöd", "https://www.vgregion.se/regional-utveckling/omraden/naringsliv/foretagsfinansiering/sa-arbetar-vgr-med-foretagsfinansiering/", "funding"),
         ("Eureka · Eurostars", EurostarsUrl, "eurostars"),
@@ -90,5 +89,6 @@ public class SourceCatalog(AppDbContext db)
             {Seeds.Select(item => item.Kind).ToArray()}) AS seed(name, url, kind)
         ON CONFLICT ("Url") DO UPDATE SET "Kind" = EXCLUDED."Kind"
         WHERE "FundingSources"."Kind" <> EXCLUDED."Kind";
+        UPDATE "FundingSources" SET "Active" = FALSE WHERE "Kind" = 'loan' AND "Active";
         """, cancellationToken);
 }

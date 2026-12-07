@@ -18,7 +18,6 @@ const sourceKinds: Record<string, string> = {
   eurostars: 'Automatisk bevakning',
   formas: 'Automatisk bevakning',
   funding: 'Finansiering',
-  loan: 'Lån',
   event: 'Hackathon eller game jam',
   partner: 'Forsknings- eller samverkanspartner',
   reference: 'Övrig källa',
@@ -102,7 +101,6 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
           placeholder="https://…" maxLength={2048} required /></label>
         <label>Kategori<select value={kind} onChange={event => setKind(event.target.value)}>
           <option value="funding">Finansiering</option>
-          <option value="loan">Lån</option>
           <option value="event">Hackathon eller game jam</option>
           <option value="partner">Forsknings- eller samverkanspartner</option>
           <option value="reference">Övrig källa</option>

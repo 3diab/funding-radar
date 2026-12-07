@@ -34,7 +34,7 @@ public class SourcesController(AppDbContext db, SourceCatalog catalog) : Control
             return BadRequest(new { message = "Ange ett namn och en giltig webbadress." });
 
         var manualKind = request.Kind ?? "reference";
-        if (manualKind is not ("reference" or "funding" or "loan" or "event" or "partner"))
+        if (manualKind is not ("reference" or "funding" or "event" or "partner"))
             return BadRequest(new { message = "Välj en giltig källtyp." });
         var (address, kind) = SourceCatalog.Resolve(url, manualKind);
 

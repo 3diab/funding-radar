@@ -56,7 +56,7 @@ public class MatchingService(AppDbContext db)
         "Horizon Europe", "EIC", "EIC Accelerator", "Digital Europe", "DigEU",
         "Creative Europe", "Nordic Innovation", "NordForsk",
         "Eurostars", "Eureka", "Cross-border innovation",
-        "Vinnova", "Almi Innovationslån", "Tillväxtverket",
+        "Vinnova", "Tillväxtverket",
         "European Social Fund", "ESF+", "ERDF",
         "InvestEU",
 

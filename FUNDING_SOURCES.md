@@ -20,7 +20,6 @@ Bruttolistan samlar möjliga finansiärer och samverkansvägar. Avsnitt 5 visar 
 |-------|-------------|-------------|------------------|
 | **Vinnova** | Innovation, R&D | Grant (upp till 50-70%) | Spel, XR, Digital Twins, AI, Industrial Simulation |
 | **Tillväxtverket** | Export, Globalisering | Grant & Konsultstöd | Internationell expansion av speltjänster & 3D-lösningar |
-| **Almi Företagslånet** | Tillväxtkapital | Lån & Garantier | Expansion, rekrytering, ny mjukvara |
 | **EU-strukturfonder (ESF+)** | Kompetensutveckling | Grant/Utveckling | Samproduktion med offentlig sektor, utbildning |
 
 ### 🌍 Europeisk & Nordisk Finansiering
@@ -71,7 +70,6 @@ Källan som *tar emot* matchningen i systemet:
 | [EU Funding & Tenders](https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals) | Automatiskt via [SEDIA](https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/support/apis) | Horizon Europe inklusive EIC, Digital Europe och Creative Europe MEDIA. Sökning på bland annat AI, XR, spel, Gaussian splatting, 3D-rekonstruktion och digitala tvillingar. |
 | [Eureka / Eurostars](https://www.eurekanetwork.org/programmes-and-calls/eurostars/) | Automatiskt via [Vinnovas Eurostars-kalender](https://www.vinnova.se/eurostars/) | Internationell FoU för innovativa SMF. Detaljvyn länkar till den internationella utlysningen och svenska villkor. |
 | [Regionalfonden](https://tillvaxtverket.se/tillvaxtverket/sokfinansiering/planeradeutlysningar.1954.html), [ESF+](https://www.esf.se/utlysningar/) och [Region Stockholm](https://www.regionstockholm.se/regional-utveckling/finansiering-och-stod-for-regional-utveckling/) | Källregistret | Regional innovation, digitalisering och kompetens. Geografi och medfinansiering varierar per utlysning. |
-| [Almi Innovationslån](https://www.almi.se/lan-finansiering/innovationslan/) | Källregistret | Lån för innovation, med andra villkor än bidrag. |
 | [Global Game Jam](https://globalgamejam.org/), [Nordic Game Jam](https://nordicgamejam.com/) och [NASA Space Apps](https://www.spaceappschallenge.org/) | Källregistret | Game jams och hackathons för prototyper och nya samarbeten. Behandla dem som evenemang. |
 | [AI Sweden](https://www.ai.se/en/partnership), [RISE EU SME Support](https://www.ri.se/sv/systeminnovation/innovationsledning/projekt/stod-for-sme-bolag-att-soka-finansiering-inom-eu-och), [EDIH](https://european-digital-innovation-hubs.ec.europa.eu/edih-catalogue) och [Enterprise Europe Network](https://een.ec.europa.eu/partnering-opportunities) | Källregistret | AI-partners, testmiljöer och konsortiesökning. |
 | [InfraVis](https://infravis.se/services-resources/) och [KTH Visualization Studio](https://www.kth.se/cst/resenvstruct/vicstudio) | Källregistret | Forskningspartners för XR, 3D-digitalisering, punktmoln och visualisering. Bra ingångar för metoder relaterade till Gaussian splatting. |
