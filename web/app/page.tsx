@@ -419,6 +419,36 @@ function fundingProgramme(item: Opportunity) {
   return item.sourceName;
 }
 
+function InboxMultiSelect<T extends string>({ label, groupLabel, options, selected, onChange }: {
+  label: string;
+  groupLabel: string;
+  options: readonly { value: T; label: string }[];
+  selected: readonly T[];
+  onChange: (selection: T[]) => void;
+}) {
+  return (
+    <details className="status-filter">
+      <summary className="refresh-button">
+        {label} · {selected.length === options.length ? 'Alla' : `${selected.length} valda`}
+      </summary>
+      <fieldset className="status-filter-options" aria-label={groupLabel}>
+        <div className="status-filter-actions">
+          <button type="button" onClick={() => onChange(options.map(option => option.value))}>Markera alla</button>
+          <button type="button" onClick={() => onChange([])}>Avmarkera alla</button>
+        </div>
+        {options.map(({ value, label: optionLabel }) => (
+          <label key={value}>
+            <input type="checkbox" checked={selected.includes(value)} onChange={event => {
+              onChange(event.target.checked ? [...selected, value] : selected.filter(item => item !== value));
+            }} />
+            {optionLabel}
+          </label>
+        ))}
+      </fieldset>
+    </details>
+  );
+}
+
 function Portal({ lock }: { lock: () => void }) {
   const [tab, setTab] = useState<'inbox' | 'sources' | 'digest'>('inbox');
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
@@ -428,15 +458,18 @@ function Portal({ lock }: { lock: () => void }) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState('');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
-  const [programme, setProgramme] = useState('');
+  const [selectedProgrammes, setSelectedProgrammes] = useState<string[] | null>(null);
   const [visibleStatuses, setVisibleStatuses] = useState<OpportunityStatus[]>(statusOptions);
   const [matchRange, setMatchRange] = useState<MatchRange>(matchRanges[0]);
   const sortBy = (key: string) => setSort(prev =>
     prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' });
 
-  const programmes = Array.from(new Set((opportunities ?? []).map(fundingProgramme))).sort((a, b) => a.localeCompare(b, 'sv'));
+  const programmes = Array.from(new Set([
+    ...(opportunities ?? []).map(fundingProgramme), ...(selectedProgrammes ?? []),
+  ])).sort((a, b) => a.localeCompare(b, 'sv'));
   const visible = (opportunities ?? []).filter(item =>
-    (!programme || fundingProgramme(item) === programme) && visibleStatuses.includes(workflowStatus(item.status)) &&
+    (selectedProgrammes === null || selectedProgrammes.includes(fundingProgramme(item))) &&
+    visibleStatuses.includes(workflowStatus(item.status)) &&
     isInMatchRange(item.matchScore, matchRange));
   const showZeroInMainList = matchRange.value === 'zero';
   const matched = sortOpportunities(visible.filter(item => showZeroInMainList || item.matchScore !== 0), sort.key, sort.dir);
@@ -543,12 +576,10 @@ function Portal({ lock }: { lock: () => void }) {
                 </span>
               )}
               {programmes.length > 0 && (
-                <select className="refresh-button" aria-label="Filtrera på program eller källa"
-                  value={programme} onChange={event => setProgramme(event.target.value)}>
-                  <option value="">Alla program och källor</option>
-                  {programme && !programmes.includes(programme) && <option>{programme}</option>}
-                  {programmes.map(value => <option key={value}>{value}</option>)}
-                </select>
+                <InboxMultiSelect label="Program och källor" groupLabel="Program och källor att visa"
+                  options={programmes.map(value => ({ value, label: value }))}
+                  selected={selectedProgrammes ?? programmes}
+                  onChange={selection => setSelectedProgrammes(selection.length === programmes.length ? null : selection)} />
               )}
               {opportunities && opportunities.length > 0 && (
                 <select className="refresh-button" aria-label="Filtrera på matchning"
@@ -560,26 +591,9 @@ function Portal({ lock }: { lock: () => void }) {
                 </select>
               )}
               {opportunities && opportunities.length > 0 && (
-                <details className="status-filter">
-                  <summary className="refresh-button">
-                    Status · {visibleStatuses.length === statusOptions.length ? 'Alla' : `${visibleStatuses.length} valda`}
-                  </summary>
-                  <fieldset className="status-filter-options" aria-label="Statusar att visa">
-                    <div className="status-filter-actions">
-                      <button type="button" onClick={() => setVisibleStatuses(statusOptions)}>Markera alla</button>
-                      <button type="button" onClick={() => setVisibleStatuses([])}>Avmarkera alla</button>
-                    </div>
-                    {statusOptions.map(status => (
-                      <label key={status}>
-                        <input type="checkbox" checked={visibleStatuses.includes(status)} onChange={event => {
-                          const checked = event.target.checked;
-                          setVisibleStatuses(current => checked ? [...current, status] : current.filter(value => value !== status));
-                        }} />
-                        {statuses[status]}
-                      </label>
-                    ))}
-                  </fieldset>
-                </details>
+                <InboxMultiSelect label="Status" groupLabel="Statusar att visa"
+                  options={statusOptions.map(value => ({ value, label: statuses[value] }))}
+                  selected={visibleStatuses} onChange={setVisibleStatuses} />
               )}
               <button type="button" className="refresh-button" onClick={refresh}
                 disabled={refreshing || (!opportunities && !error)}>
