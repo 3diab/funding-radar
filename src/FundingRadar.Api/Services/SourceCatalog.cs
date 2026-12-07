@@ -81,6 +81,9 @@ public class SourceCatalog(AppDbContext db)
             "Kind" text NOT NULL,
             "Active" boolean NOT NULL
         );
+        ALTER TABLE "FundingSources"
+            ADD COLUMN IF NOT EXISTS "LastCheckedAt" timestamptz,
+            ADD COLUMN IF NOT EXISTS "ScanStatus" text;
         INSERT INTO "FundingSources" ("Name", "Url", "Kind", "Active")
         SELECT name, url, kind, TRUE
         FROM unnest({Seeds.Select(item => item.Name).ToArray()}, {Seeds.Select(item => item.Url).ToArray()},

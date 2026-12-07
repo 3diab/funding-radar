@@ -8,6 +8,8 @@ interface FundingSource {
   name: string;
   url: string;
   kind: string;
+  lastCheckedAt?: string | null;
+  scanStatus?: string | null;
 }
 
 const sourceKinds: Record<string, string> = {
@@ -15,11 +17,17 @@ const sourceKinds: Record<string, string> = {
   eu: 'Automatisk bevakning',
   eurostars: 'Automatisk bevakning',
   formas: 'Automatisk bevakning',
-  funding: 'Finansiering · manuell bevakning',
-  loan: 'Lån · manuell bevakning',
-  event: 'Hackathon eller game jam · manuell bevakning',
+  funding: 'Finansiering',
+  loan: 'Lån',
+  event: 'Hackathon eller game jam',
   partner: 'Forsknings- eller samverkanspartner',
-  reference: 'Manuell bevakning',
+  reference: 'Övrig källa',
+};
+
+const scanStatuses: Record<string, string> = {
+  checked: 'Automatisk kontroll slutförd',
+  'needs-link': 'Ingen läsbar utlysningslista hittades. Prova en mer specifik länk.',
+  unavailable: 'Källan kunde inte hämtas vid senaste försöket.',
 };
 
 async function listSources(signal?: AbortSignal): Promise<FundingSource[]> {
@@ -90,6 +98,7 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
       <form className="notice source-form" onSubmit={add}>
         <label>Namn<input value={name} onChange={event => setName(event.target.value)} maxLength={120} required /></label>
         <label>Webbadress<input type="url" value={url} onChange={event => setUrl(event.target.value)}
+          aria-describedby="source-link-help"
           placeholder="https://…" maxLength={2048} required /></label>
         <label>Kategori<select value={kind} onChange={event => setKind(event.target.value)}>
           <option value="funding">Finansiering</option>
@@ -100,7 +109,8 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
         </select></label>
         <button type="submit" className="refresh-button" disabled={pending}>Lägg till källa</button>
       </form>
-      <p>Funding Radar känner igen källor med automatisk import. Övriga sparas för manuell bevakning.</p>
+      <p id="source-link-help">Funding Radar försöker hämta utlysningar automatiskt från alla sparade källor.
+        Om adressen är en startsida kan du behöva ange en mer specifik länk till utlysningslistan eller dess flöde.</p>
       <p className="refresh-message" role="status">{message}</p>
       <Keywords onChanged={onKeywordsChanged} />
       {sources && sources.length > 0 && <h3>Sparade källor</h3>}
@@ -112,6 +122,10 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
               <div>
                 <a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a>
                 <span>{sourceKinds[source.kind] ?? 'Sparad länk'}</span>
+                <span>{(source.scanStatus && scanStatuses[source.scanStatus]) || 'Väntar på automatisk kontroll'}</span>
+                {source.lastCheckedAt && <span>Senast kontrollerad {new Date(source.lastCheckedAt).toLocaleString('sv-SE', {
+                  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm',
+                })}</span>}
               </div>
               <button type="button" className="refresh-button" disabled={pending}
                 aria-label={'Ta bort ' + source.name} onClick={() => remove(source)}>Ta bort</button>

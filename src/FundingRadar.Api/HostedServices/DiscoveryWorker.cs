@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
 using FundingRadar.Infrastructure.Data;
 using FundingRadar.Api.Services;
+using FundingRadar.Core.Models;
 
 namespace FundingRadar.Api.HostedServices;
 
@@ -77,8 +78,10 @@ public class DiscoveryWorker(
 
             await db.Database.EnsureCreatedAsync(cancellationToken);
             await scope.ServiceProvider.GetRequiredService<SourceCatalog>().EnsureAsync(cancellationToken);
-            var active = await db.FundingSources.Where(source => source.Active)
-                .Select(source => source.Kind).ToListAsync(cancellationToken);
+            var sources = await db.FundingSources.AsNoTracking().Where(source => source.Active).ToListAsync(cancellationToken);
+            var active = sources.Select(source => source.Kind).ToHashSet();
+            var websites = sources.Where(source => source.Kind is not ("eurostars" or "vinnova" or "eu" or "formas")).ToArray();
+            var websiteScan = ScanWebsitesAsync(websites, scope.ServiceProvider.GetRequiredService<WebsiteSourceImporter>(), cancellationToken);
             var eurostarsLive = active.Contains("eurostars") && await RunSourceAsync("Eurostars",
                 scope.ServiceProvider.GetRequiredService<EurostarsImporter>().ImportAsync, cancellationToken);
             db.ChangeTracker.Clear();
@@ -91,13 +94,21 @@ public class DiscoveryWorker(
             var formasLive = active.Contains("formas") && await RunSourceAsync("Formas",
                 scope.ServiceProvider.GetRequiredService<FormasImporter>().ImportAsync, cancellationToken);
             db.ChangeTracker.Clear();
+            var websiteResults = await websiteScan;
+            await StoreWebsiteScansAsync(db, websites, websiteResults, cancellationToken);
+            var integrated = new Dictionary<string, bool> {
+                ["eurostars"] = eurostarsLive, ["vinnova"] = vinnovaLive, ["eu"] = euLive, ["formas"] = formasLive
+            };
+            foreach (var source in sources.Where(source => integrated.ContainsKey(source.Kind)))
+                await SaveScanStatusAsync(db, source.Id, integrated[source.Kind] ? "checked" : "unavailable", cancellationToken);
             await matchingService.UpdateMatchesAsync(cancellationToken);
             var failed = new List<string>();
             if (active.Contains("vinnova") && !vinnovaLive) failed.Add("Vinnova");
             if (active.Contains("eu") && !euLive) failed.Add("EU Funding & Tenders");
             if (active.Contains("eurostars") && !eurostarsLive) failed.Add("Eurostars");
             if (active.Contains("formas") && !formasLive) failed.Add("Formas");
-            return new(vinnovaLive || euLive || eurostarsLive || formasLive, failed.ToArray());
+            return new(vinnovaLive || euLive || eurostarsLive || formasLive ||
+                websiteResults.Any(scan => scan.Status == "checked"), failed.ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -108,6 +119,61 @@ public class DiscoveryWorker(
             logger.LogError(ex, "Sökningen efter utlysningar misslyckades.");
             return new(false, ["Funding Radar"]);
         }
+    }
+
+    private static async Task<WebsiteSourceImporter.Scan[]> ScanWebsitesAsync(FundingSource[] sources,
+        WebsiteSourceImporter importer, CancellationToken token)
+    {
+        var scans = new WebsiteSourceImporter.Scan[sources.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, sources.Length),
+            new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = 8 },
+            async (index, cancellation) => scans[index] = await importer.ScanAsync(sources[index], cancellation));
+        return scans;
+    }
+
+    private static async Task StoreWebsiteScansAsync(AppDbContext db, FundingSource[] sources,
+        WebsiteSourceImporter.Scan[] scans, CancellationToken token)
+    {
+        if (sources.Length == 0) return;
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(823157455)", token);
+        var urls = scans.SelectMany(scan => scan.Items).Select(item => item.Url).Distinct().ToArray();
+        var existing = (await db.Opportunities.Where(item => urls.Contains(item.SourceUrl))
+            .OrderBy(item => item.Id).ToListAsync(token)).ToLookup(item => item.SourceUrl);
+        var handled = new HashSet<string>();
+        for (var index = 0; index < sources.Length; index++)
+        {
+            var source = sources[index];
+            var scan = scans[index];
+            if (await SaveScanStatusAsync(db, source.Id, scan.Status, token) == 0) continue;
+            foreach (var candidate in scan.Items)
+            {
+                var reference = $"website:{source.Id}";
+                var saved = existing[candidate.Url].FirstOrDefault();
+                if (saved != null && saved.SourceReference != reference) continue;
+                if (!handled.Add(candidate.Url)) continue;
+                if (saved == null)
+                {
+                    saved = new Opportunity { SourceUrl = candidate.Url, SourceReference = reference };
+                    db.Opportunities.Add(saved);
+                }
+                saved.SourceName = source.Name;
+                saved.Title = candidate.Title;
+                saved.Description = candidate.Description;
+                saved.Deadline = candidate.Deadline;
+                saved.DeadlineDateOnly = candidate.DateOnly;
+            }
+        }
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+
+    private static Task<int> SaveScanStatusAsync(AppDbContext db, long id, string status, CancellationToken token)
+    {
+        var now = DateTime.UtcNow;
+        return db.FundingSources.Where(source => source.Id == id && source.Active)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(source => source.LastCheckedAt, now)
+                .SetProperty(source => source.ScanStatus, status), token);
     }
 
     private async Task<bool> RunSourceAsync(string source, Func<CancellationToken, Task<bool>> import,
