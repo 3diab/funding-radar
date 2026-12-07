@@ -43,6 +43,6 @@ Use the public call fiche and an explicitly fictional concept, **Harbour Stories
 
 Keep the tab in the current Coolify app under Funding Radar’s existing shared access. Store document originals, extracted text, citations, and drafts privately, and verify that they are accessible only through the app’s authenticated routes. Keep the company library separate from call-specific uploads.
 
-The rehearsal uses the existing Funding Radar session. The sample draft is editable in memory and downloads as a labelled text file. This build has no document uploads, AI service, or server-side draft storage.
+The rehearsal uses the existing Funding Radar session. Choose any available call from the inbox or open it directly from its detail view. Each call starts with an empty draft, editable in memory and downloadable as a labelled text file. This build has no document uploads, AI service, or server-side draft storage.
 
 Use public and synthetic material until 3DI decides whether proposal contents may leave its infrastructure. If inference must stay on-premises, record the Proxmox CPU, RAM, GPU and VRAM and evaluate a local model on the same rehearsal cases. Once private workspace access is verified, use an approved company profile and two or three redacted prior proposals to test retrieval and drafting.

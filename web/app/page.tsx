@@ -123,10 +123,11 @@ function FundingSummary({ opportunity }: { opportunity: Opportunity }) {
   );
 }
 
-function OpportunityDetails({ opportunity, onClose, onStatusSaved }: {
+function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartProposal }: {
   opportunity: Opportunity;
   onClose: () => void;
   onStatusSaved: (id: number, status: OpportunityStatus) => void;
+  onStartProposal: (id: number) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pointerStartedOnBackdrop = useRef(false);
@@ -259,6 +260,9 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved }: {
         )}
         <h3>Om utlysningen</h3>
         <p className="details-description">{opportunity.description?.trim() || requirements?.scope || 'Källan har ingen beskrivning.'}</p>
+        <p><button type="button" className="refresh-button" onClick={() => onStartProposal(opportunity.id)}>
+          Öppna i Förslagsverkstad
+        </button></p>
         {opportunity.requiresSignIn && (
           <p className="notice">Källan kräver inloggning för fullständiga detaljer.
             {opportunity.deadline === null && ' Sista ansökningsdag framgår inte av den publika listan.'}</p>
@@ -471,6 +475,7 @@ function InboxMultiSelect<T extends string>({ label, groupLabel, options, select
 
 function Portal({ lock }: { lock: () => void }) {
   const [tab, setTab] = useState<'inbox' | 'sources' | 'digest' | 'proposals'>('inbox');
+  const [proposalCallId, setProposalCallId] = useState<number | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -597,7 +602,8 @@ function Portal({ lock }: { lock: () => void }) {
 
       {tab === 'sources' && <Sources onKeywordsChanged={retry} />}
       {tab === 'digest' && <Digest />}
-      {tab === 'proposals' && <ProposalStudio />}
+      <ProposalStudio opportunities={opportunities} selectedId={proposalCallId} onSelect={setProposalCallId}
+        hidden={tab !== 'proposals'} />
       <main className="shell inbox" hidden={tab !== 'inbox'}>
         <section aria-labelledby="inbox-title">
           <div className="section-heading">
@@ -662,7 +668,12 @@ function Portal({ lock }: { lock: () => void }) {
         </section>
       </main>
       {selected && <OpportunityDetails key={selected.id} opportunity={selected} onClose={() => setSelected(null)}
-        onStatusSaved={updateStatus} />}
+        onStatusSaved={updateStatus} onStartProposal={id => {
+          setProposalCallId(id);
+          setSelected(null);
+          setTab('proposals');
+          window.scrollTo(0, 0);
+        }} />}
     </>
   );
 }
