@@ -1,0 +1,171 @@
+'use client';
+
+import { FormEvent, useEffect, useState } from 'react';
+
+const categories = {
+  profile: 'Företagsprofil',
+  project: 'Projektreferenser',
+  proposal: 'Tidigare ansökningar',
+} as const;
+type Kind = keyof typeof categories;
+
+interface Summary {
+  id: number;
+  kind: Kind;
+  title: string;
+  approved: boolean;
+}
+
+interface Entry extends Summary {
+  content: string;
+  sourceUrl: string | null;
+  version: number;
+}
+
+const categoryKeys = Object.keys(categories) as Kind[];
+const emptyEntry = (kind: Kind): Entry => ({
+  id: 0, kind, title: '', content: '', sourceUrl: '', approved: false, version: 0,
+});
+const reviewProfile: Entry = {
+  ...emptyEntry('profile'),
+  title: '3D Interactive STHLM AB',
+  content: '3D Interactive STHLM AB utvecklar interaktiva 3D-lösningar inom AR, VR och XR. Företagets publika erbjudande omfattar bland annat produktvisualisering, 3D-skanning, digitala tvillingar och immersiva lösningar för utbildning och tillverkning.',
+  sourceUrl: 'https://www.3dinteractive.se/',
+};
+
+export function CompanyLibrary() {
+  const [kind, setKind] = useState<Kind>('profile');
+  const [rows, setRows] = useState<Summary[] | null>(null);
+  const [editor, setEditor] = useState<Entry | null>(null);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const [listError, setListError] = useState(false);
+
+  useEffect(() => {
+    const request = new AbortController();
+    fetch('/api/company-library', { cache: 'no-store', signal: request.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const items: Summary[] = await response.json();
+        if (!request.signal.aborted) setRows(items);
+      })
+      .catch(() => { if (!request.signal.aborted) setListError(true); });
+    return () => request.abort();
+  }, []);
+
+  async function edit(id: number) {
+    setPending(true);
+    setMessage('');
+    try {
+      const response = await fetch(`/api/company-library/${id}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      setEditor(await response.json());
+    } catch {
+      setMessage('Underlaget kunde inte öppnas.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editor) return;
+    setPending(true);
+    setMessage('');
+    try {
+      const response = await fetch(editor.id ? `/api/company-library/${editor.id}` : '/api/company-library', {
+        method: editor.id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editor),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.message ?? 'Underlaget kunde inte sparas.');
+      }
+      const entry: Entry = await response.json();
+      setRows(current => [entry, ...(current ?? []).filter(row => row.id !== entry.id)]);
+      setKind(entry.kind);
+      setEditor(null);
+      setMessage('Underlaget är sparat.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Underlaget kunde inte sparas.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function remove() {
+    if (!editor?.id || !window.confirm(`Ta bort ”${editor.title}” från företagsunderlaget?`)) return;
+    setPending(true);
+    setMessage('');
+    try {
+      const response = await fetch(`/api/company-library/${editor.id}?version=${editor.version}`, { method: 'DELETE' });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.message ?? 'Underlaget kunde inte tas bort.');
+      }
+      setRows(current => current?.filter(row => row.id !== editor.id) ?? []);
+      setEditor(null);
+      setMessage('Underlaget är borttaget.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Underlaget kunde inte tas bort.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const shown = rows?.filter(row => row.kind === kind) ?? [];
+  return (
+    <section className="notice proposal-draft" aria-labelledby="company-library-heading">
+      <div className="section-heading">
+        <h3 id="company-library-heading">Företagsunderlag</h3>
+        <button type="button" className="refresh-button" disabled={pending || editor !== null || rows === null}
+          onClick={() => {
+            setMessage('');
+            setEditor(kind === 'profile' && shown.length === 0 ? reviewProfile : emptyEntry(kind));
+          }}>Lägg till underlag</button>
+      </div>
+      <label htmlFor="company-category">Kategori</label>
+      <select id="company-category" className="refresh-button" value={kind} disabled={pending || editor !== null}
+        onChange={event => setKind(event.target.value as Kind)}>
+        {categoryKeys.map(key => <option key={key} value={key}>{categories[key]}</option>)}
+      </select>
+      {listError && <p role="alert">Företagsunderlaget kunde inte hämtas.</p>}
+      {!listError && rows === null && <p role="status">Hämtar företagsunderlag…</p>}
+      {!listError && rows !== null && shown.length === 0 && <p>Inga underlag i den här kategorin ännu.</p>}
+      {shown.length > 0 && (
+        <ul className="source-list">
+          {shown.map(row => (
+            <li key={row.id}>
+              <div><strong>{row.title}</strong><span>{row.approved ? 'Godkänt' : 'För granskning'}</span></div>
+              <button type="button" className="refresh-button" disabled={pending || editor !== null}
+                onClick={() => void edit(row.id)}>Öppna</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editor && (
+        <form className="company-library-form" onSubmit={save}>
+          <label>Titel<input value={editor.title} maxLength={200} required
+            onChange={event => setEditor({ ...editor, title: event.target.value })} /></label>
+          <label>Källänk (valfritt)<input type="url" value={editor.sourceUrl ?? ''} maxLength={2048}
+            onChange={event => setEditor({ ...editor, sourceUrl: event.target.value })} /></label>
+          <label>{editor.kind === 'proposal' ? 'Ansökningstext' : 'Underlag'}
+            <textarea rows={7} value={editor.content} maxLength={120000} required
+              onChange={event => setEditor({ ...editor, content: event.target.value })} />
+          </label>
+          <label><input type="checkbox" checked={editor.approved}
+            onChange={event => setEditor({ ...editor, approved: event.target.checked })} /> Godkänt för återanvändning</label>
+          <div className="inbox-actions">
+            <button type="submit" className="refresh-button" disabled={pending}>Spara underlag</button>
+            <button type="button" className="refresh-button" disabled={pending}
+              onClick={() => { setEditor(null); setMessage(''); }}>Avbryt</button>
+            {editor.id > 0 && <button type="button" className="refresh-button" disabled={pending}
+              onClick={() => void remove()}>Ta bort</button>}
+          </div>
+        </form>
+      )}
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}

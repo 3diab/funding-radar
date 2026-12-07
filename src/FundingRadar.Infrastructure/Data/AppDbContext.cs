@@ -13,6 +13,7 @@ public class AppDbContext : DbContext
     public DbSet<DigestRecipient> DigestRecipients { get; set; }
     public DbSet<DigestDelivery> DigestDeliveries { get; set; }
     public DbSet<ProposalDraft> ProposalDrafts { get; set; }
+    public DbSet<CompanyLibraryEntry> CompanyLibraryEntries { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

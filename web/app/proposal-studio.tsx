@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { CompanyLibrary } from './company-library';
 
 interface ProposalCall {
   id: number;
@@ -36,6 +37,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
   hidden: boolean;
 }) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [view, setView] = useState<'drafts' | 'library'>('drafts');
   const [saved, setSaved] = useState<SavedProposal[]>([]);
   const [listError, setListError] = useState(false);
   const [savingId, setSavingId] = useState<number | null>(null);
@@ -48,6 +50,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
   const liveCall = opportunities?.find(item => item.id === selectedId);
   const call = liveCall ?? (savedCall && { ...savedCall, id: savedCall.opportunityId, description: '' });
   const draft = selectedId === null ? undefined : drafts[selectedId];
+  useEffect(() => { if (selectedId !== null) setView('drafts'); }, [selectedId]);
   const hasChanges = Object.values(drafts).some(needsSave);
 
   useEffect(() => {
@@ -182,6 +185,14 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
   return (
     <main className="shell inbox" hidden={hidden}>
       <div className="section-heading"><h2>Förslagsverkstad</h2></div>
+      <div className="inbox-actions">
+        <button type="button" className="refresh-button" aria-pressed={view === 'drafts'}
+          onClick={() => setView('drafts')}>Utkast</button>
+        <button type="button" className="refresh-button" aria-pressed={view === 'library'}
+          onClick={() => setView('library')}>Företagsunderlag</button>
+      </div>
+      {view === 'library' && <CompanyLibrary />}
+      <div hidden={view !== 'drafts'}>
       <section className="notice proposal-draft">
         <h3>Sparade utkast</h3>
         {listError && <p role="alert">Sparade utkast kunde inte hämtas.</p>}
@@ -251,6 +262,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
           </>}
         </section>
       )}
+      </div>
     </main>
   );
 }

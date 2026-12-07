@@ -633,6 +633,17 @@ time,
   margin-top: .5rem;
   font: inherit;
 }
+.company-library-form {
+  display: grid;
+  gap: .75rem;
+  margin-top: 1rem;
+}
+.company-library-form label { display: block; }
+.company-library-form input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  font: inherit;
+}
 .proposal-draft textarea {
   display: block;
   width: 100%;
