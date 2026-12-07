@@ -19,8 +19,14 @@ interface SavedProposal {
 
 interface Draft {
   content: string;
+  savedContent?: string;
+  problem?: 'error' | 'conflict';
   version: number;
   description?: string;
+}
+
+function needsSave(draft: Draft) {
+  return draft.content !== (draft.savedContent ?? '') && (draft.version > 0 || draft.content.trim().length > 0);
 }
 
 export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: {
@@ -32,18 +38,17 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [saved, setSaved] = useState<SavedProposal[]>([]);
   const [listError, setListError] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [savingId, setSavingId] = useState<number | null>(null);
   const [removing, setRemoving] = useState<number | null>(null);
   const [removeMessage, setRemoveMessage] = useState('');
   const [listRevision, setListRevision] = useState(0);
-  const [feedback, setFeedback] = useState<{ id: number; text: string; conflict?: boolean } | null>(null);
   const [loadError, setLoadError] = useState<number | null>(null);
   const [reloadId, setReloadId] = useState<number | null>(null);
   const savedCall = saved.find(item => item.opportunityId === selectedId);
   const liveCall = opportunities?.find(item => item.id === selectedId);
   const call = liveCall ?? (savedCall && { ...savedCall, id: savedCall.opportunityId, description: '' });
   const draft = selectedId === null ? undefined : drafts[selectedId];
-  const currentFeedback = feedback?.id === selectedId ? feedback : null;
+  const hasChanges = Object.values(drafts).some(needsSave);
 
   useEffect(() => {
     if (hidden) return;
@@ -69,8 +74,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
         if (!response.ok && response.status !== 404) throw new Error();
         const loaded: Draft = response.ok ? await response.json() : { content: '', version: 0 };
         if (request.signal.aborted) return;
-        setDrafts(current => ({ ...current, [selectedId]: loaded }));
-        setFeedback(current => current?.id === selectedId ? null : current);
+        setDrafts(current => ({ ...current, [selectedId]: { ...loaded, savedContent: loaded.content } }));
         setReloadId(null);
       })
       .catch(() => {
@@ -82,32 +86,60 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
     return () => request.abort();
   }, [hidden, needsDraft, reloadId, selectedId]);
 
-  async function save() {
-    if (!call || !draft) return;
-    setSaving(true);
-    setFeedback(null);
-    try {
-      const response = await fetch(`/api/proposal-drafts/${call.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: draft.content, version: draft.version }),
-      });
-      if (response.status === 409) {
-        setFeedback({ id: call.id, conflict: true, text: 'Någon har sparat en nyare version. Hämta ditt utkast innan du läser in den sparade versionen.' });
-        return;
-      }
-      if (!response.ok) throw new Error();
-      const result: { version: number; updatedAt: string } = await response.json();
-      setDrafts(current => ({ ...current, [call.id]: { ...draft, version: result.version } }));
-      setSaved(current => [{ opportunityId: call.id, title: call.title, sourceName: call.sourceName,
-        updatedAt: result.updatedAt, version: result.version }, ...current.filter(item => item.opportunityId !== call.id)]);
-      setFeedback({ id: call.id, text: 'Utkastet är sparat.' });
-    } catch {
-      setFeedback({ id: call.id, text: 'Utkastet kunde inte sparas. Försök igen.' });
-    } finally {
-      setSaving(false);
+  useEffect(() => {
+    if (!hasChanges) return;
+    function warnBeforeLeaving(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
     }
-  }
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [hasChanges]);
+
+  useEffect(() => {
+    if (savingId !== null || removing !== null) return;
+    const queued = Object.entries(drafts).find(([key, item]) =>
+      Number(key) !== reloadId && !item.problem && needsSave(item));
+    if (!queued) return;
+    const [key, snapshot] = queued;
+    const id = Number(key);
+    const metadata = opportunities?.find(item => item.id === id) ?? saved.find(item => item.opportunityId === id);
+
+    async function save() {
+      setSavingId(id);
+      function stop(problem: Draft['problem']) {
+        setDrafts(current => ({ ...current, [id]: { ...current[id], problem } }));
+      }
+
+      try {
+        const response = await fetch(`/api/proposal-drafts/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: snapshot.content, version: snapshot.version }),
+        });
+        if (response.status === 409) {
+          stop('conflict');
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const result: { version: number; updatedAt: string } = await response.json();
+        setDrafts(current => ({ ...current, [id]: { ...current[id], version: result.version, savedContent: snapshot.content } }));
+        if (metadata) {
+          setSaved(current => [{ opportunityId: id, title: metadata.title, sourceName: metadata.sourceName,
+            ...result }, ...current.filter(item => item.opportunityId !== id)]);
+        } else {
+          setListRevision(current => current + 1);
+        }
+      } catch {
+        stop('error');
+      } finally {
+        setSavingId(null);
+      }
+    }
+
+    const timer = window.setTimeout(() => void save(), 700);
+    return () => window.clearTimeout(timer);
+  }, [drafts, opportunities, reloadId, removing, saved, savingId]);
 
   async function remove(item: SavedProposal) {
     if (!window.confirm(`Ta bort det sparade utkastet för ”${item.title}”? Utkastet tas bort för alla i Funding Radar.`)) return;
@@ -127,7 +159,6 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
         delete remaining[item.opportunityId];
         return remaining;
       });
-      setFeedback(current => current?.id === item.opportunityId ? null : current);
       setRemoveMessage('Utkastet är borttaget.');
     } catch {
       setRemoveMessage('Utkastet kunde inte tas bort. Försök igen.');
@@ -163,7 +194,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
               <div>
                 <button type="button" className="refresh-button" onClick={() => onSelect(item.opportunityId)}>Fortsätt</button>{' '}
                 <button type="button" className="refresh-button" aria-label={`Ta bort utkast för ${item.title}`}
-                  disabled={saving || removing !== null} onClick={() => void remove(item)}>
+                  disabled={savingId !== null || removing !== null} onClick={() => void remove(item)}>
                   {removing === item.opportunityId ? 'Tar bort…' : 'Ta bort'}
                 </button>
               </div>
@@ -193,23 +224,30 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
           {!draft && loadError !== call.id && <p role="status">Hämtar utkast…</p>}
           {draft && <>
             <textarea id="proposal-draft" value={draft.content} rows={8} maxLength={100000}
-              disabled={saving || removing === call.id || reloadId === call.id} onChange={event => {
+              disabled={removing === call.id || reloadId === call.id} onChange={event => {
                 const content = event.target.value;
-                setDrafts(current => ({ ...current, [call.id]: { ...draft, content } }));
-                if (!currentFeedback?.conflict) setFeedback(null);
+                setDrafts(current => ({ ...current, [call.id]: { ...current[call.id], content } }));
               }} />
-            <p>Spara utkastet för att fortsätta senare.</p>
-            <button type="button" className="refresh-button"
-              disabled={saving || removing !== null || reloadId === call.id || currentFeedback?.conflict || (draft.version === 0 && !draft.content.trim())}
-              onClick={save}>{saving ? 'Sparar…' : 'Spara utkast'}</button>{' '}
+            <p role="status">{draft.problem === 'conflict'
+              ? 'En nyare version finns sparad. Hämta ditt utkast innan du läser in den sparade versionen.'
+              : draft.problem === 'error' ? 'Autosparningen misslyckades.'
+              : savingId === call.id ? 'Sparar…'
+              : needsSave(draft)
+                ? 'Väntar på autosparning…'
+                : draft.version > 0 ? 'Alla ändringar sparade.' : 'Utkastet sparas automatiskt när du börjar skriva.'}</p>
             <button type="button" className="refresh-button" disabled={!draft.content.trim()} onClick={download}>
               Hämta övningsutkast
             </button>{' '}
-            {currentFeedback?.conflict && (
+            {draft.problem === 'error' && (
+              <button type="button" className="refresh-button" onClick={() =>
+                setDrafts(current => ({ ...current, [call.id]: { ...current[call.id], problem: undefined } }))}>
+                Försök igen
+              </button>
+            )}
+            {draft.problem === 'conflict' && (
               <button type="button" className="refresh-button" disabled={reloadId === call.id}
                 onClick={() => setReloadId(call.id)}>Läs in sparad version</button>
             )}
-            {currentFeedback && <p role="status">{currentFeedback.text}</p>}
           </>}
         </section>
       )}
