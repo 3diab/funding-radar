@@ -18,7 +18,7 @@ public class ProposalDraftsController(AppDbContext db) : ControllerBase
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken token) => Ok(await db.ProposalDrafts.AsNoTracking()
         .OrderByDescending(draft => draft.UpdatedAt)
-        .Select(draft => new { draft.OpportunityId, draft.Title, draft.SourceName, draft.UpdatedAt })
+        .Select(draft => new { draft.OpportunityId, draft.Title, draft.SourceName, draft.Version, draft.UpdatedAt })
         .ToListAsync(token));
 
     [HttpGet("{id:long}")]
@@ -26,6 +26,20 @@ public class ProposalDraftsController(AppDbContext db) : ControllerBase
     {
         var draft = await db.ProposalDrafts.AsNoTracking().SingleOrDefaultAsync(draft => draft.OpportunityId == id, token);
         return draft is null ? NotFound() : Ok(draft);
+    }
+
+    [HttpDelete("{id:long}")]
+    public async Task<IActionResult> Remove(long id, [FromQuery] int version, CancellationToken token)
+    {
+        if (version < 1) return BadRequest();
+        var removed = await db.ProposalDrafts
+            .Where(draft => draft.OpportunityId == id && draft.Version == version)
+            .ExecuteDeleteAsync(token);
+        if (removed > 0) return NoContent();
+
+        return await db.ProposalDrafts.AnyAsync(draft => draft.OpportunityId == id, token)
+            ? Conflict(new { message = "En nyare version finns sparad." })
+            : NoContent();
     }
 
     [HttpPut("{id:long}")]

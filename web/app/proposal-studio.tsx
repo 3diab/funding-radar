@@ -14,6 +14,7 @@ interface SavedProposal {
   title: string;
   sourceName: string;
   updatedAt: string;
+  version: number;
 }
 
 interface Draft {
@@ -32,6 +33,9 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
   const [saved, setSaved] = useState<SavedProposal[]>([]);
   const [listError, setListError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState<number | null>(null);
+  const [removeMessage, setRemoveMessage] = useState('');
+  const [listRevision, setListRevision] = useState(0);
   const [feedback, setFeedback] = useState<{ id: number; text: string; conflict?: boolean } | null>(null);
   const [loadError, setLoadError] = useState<number | null>(null);
   const [reloadId, setReloadId] = useState<number | null>(null);
@@ -53,7 +57,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
       })
       .catch(() => { if (!request.signal.aborted) setListError(true); });
     return () => request.abort();
-  }, [hidden]);
+  }, [hidden, listRevision]);
 
   const needsDraft = !draft || (reloadId !== null && reloadId === selectedId);
   useEffect(() => {
@@ -96,12 +100,39 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
       const result: { version: number; updatedAt: string } = await response.json();
       setDrafts(current => ({ ...current, [call.id]: { ...draft, version: result.version } }));
       setSaved(current => [{ opportunityId: call.id, title: call.title, sourceName: call.sourceName,
-        updatedAt: result.updatedAt }, ...current.filter(item => item.opportunityId !== call.id)]);
+        updatedAt: result.updatedAt, version: result.version }, ...current.filter(item => item.opportunityId !== call.id)]);
       setFeedback({ id: call.id, text: 'Utkastet är sparat.' });
     } catch {
       setFeedback({ id: call.id, text: 'Utkastet kunde inte sparas. Försök igen.' });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function remove(item: SavedProposal) {
+    if (!window.confirm(`Ta bort det sparade utkastet för ”${item.title}”? Utkastet tas bort för alla i Funding Radar.`)) return;
+    setRemoving(item.opportunityId);
+    setRemoveMessage('');
+    try {
+      const response = await fetch(`/api/proposal-drafts/${item.opportunityId}?version=${item.version}`, { method: 'DELETE' });
+      if (response.status === 409) {
+        setRemoveMessage('En nyare version finns sparad. Öppna den innan du försöker igen.');
+        setListRevision(current => current + 1);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      setSaved(current => current.filter(row => row.opportunityId !== item.opportunityId));
+      setDrafts(current => {
+        const remaining = { ...current };
+        delete remaining[item.opportunityId];
+        return remaining;
+      });
+      setFeedback(current => current?.id === item.opportunityId ? null : current);
+      setRemoveMessage('Utkastet är borttaget.');
+    } catch {
+      setRemoveMessage('Utkastet kunde inte tas bort. Försök igen.');
+    } finally {
+      setRemoving(null);
     }
   }
 
@@ -129,10 +160,17 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
             <li key={item.opportunityId}>
               <div><strong>{item.title}</strong><span>{item.sourceName} · {new Date(item.updatedAt)
                 .toLocaleString('sv-SE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm' })}</span></div>
-              <button type="button" className="refresh-button" onClick={() => onSelect(item.opportunityId)}>Fortsätt</button>
+              <div>
+                <button type="button" className="refresh-button" onClick={() => onSelect(item.opportunityId)}>Fortsätt</button>{' '}
+                <button type="button" className="refresh-button" aria-label={`Ta bort utkast för ${item.title}`}
+                  disabled={saving || removing !== null} onClick={() => void remove(item)}>
+                  {removing === item.opportunityId ? 'Tar bort…' : 'Ta bort'}
+                </button>
+              </div>
             </li>
           ))}
         </ul>}
+        {removeMessage && <p role="status">{removeMessage}</p>}
       </section>
       <section className="notice proposal-draft">
         <label htmlFor="proposal-call"><strong>Utlysning från inkorgen</strong></label>
@@ -155,14 +193,14 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, hidden }: 
           {!draft && loadError !== call.id && <p role="status">Hämtar utkast…</p>}
           {draft && <>
             <textarea id="proposal-draft" value={draft.content} rows={8} maxLength={100000}
-              disabled={saving || reloadId === call.id} onChange={event => {
+              disabled={saving || removing === call.id || reloadId === call.id} onChange={event => {
                 const content = event.target.value;
                 setDrafts(current => ({ ...current, [call.id]: { ...draft, content } }));
                 if (!currentFeedback?.conflict) setFeedback(null);
               }} />
             <p>Spara utkastet för att fortsätta senare.</p>
             <button type="button" className="refresh-button"
-              disabled={saving || reloadId === call.id || currentFeedback?.conflict || (draft.version === 0 && !draft.content.trim())}
+              disabled={saving || removing !== null || reloadId === call.id || currentFeedback?.conflict || (draft.version === 0 && !draft.content.trim())}
               onClick={save}>{saving ? 'Sparar…' : 'Spara utkast'}</button>{' '}
             <button type="button" className="refresh-button" disabled={!draft.content.trim()} onClick={download}>
               Hämta övningsutkast
