@@ -61,10 +61,21 @@ internal sealed partial class WebsiteSourceImporter : IDisposable
             if (feed.Success && TryLink(page, WebUtility.HtmlDecode(feed.Groups["url"].Value), out var feedUrl) &&
                 feedUrl.Host == page.Host)
             {
-                var (feedPage, feedBody) = await GetAsync(feedUrl, token);
-                return Parse(feedPage, feedBody, DateTime.UtcNow);
+                using var feedTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                feedTimeout.CancelAfter(TimeSpan.FromSeconds(3));
+                try
+                {
+                    var (feedPage, feedBody) = await GetAsync(feedUrl, feedTimeout.Token);
+                    var feedScan = Parse(feedPage, feedBody, DateTime.UtcNow);
+                    if (feedScan.Status == "checked") return feedScan;
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested &&
+                    ex is HttpRequestException or SocketException or System.IO.IOException or OperationCanceledException)
+                {
+                    // A broken feed must not prevent checking the public page.
+                }
             }
-            return scan;
+            return await ScanPublicListingsAsync(page, body, token);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
             ex is HttpRequestException or SocketException or System.IO.IOException or OperationCanceledException or

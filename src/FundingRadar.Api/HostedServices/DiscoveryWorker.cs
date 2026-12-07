@@ -81,7 +81,8 @@ public class DiscoveryWorker(
             var sources = await db.FundingSources.AsNoTracking().Where(source => source.Active).ToListAsync(cancellationToken);
             var active = sources.Select(source => source.Kind).ToHashSet();
             var websites = sources.Where(source => source.Kind is not ("eurostars" or "vinnova" or "eu" or "formas")).ToArray();
-            var websiteScan = ScanWebsitesAsync(websites, scope.ServiceProvider.GetRequiredService<WebsiteSourceImporter>(), cancellationToken);
+            var websiteImporter = scope.ServiceProvider.GetRequiredService<WebsiteSourceImporter>();
+            var websiteScan = ScanWebsitesAsync(websites, websiteImporter, cancellationToken);
             var eurostarsLive = active.Contains("eurostars") && await RunSourceAsync("Eurostars",
                 scope.ServiceProvider.GetRequiredService<EurostarsImporter>().ImportAsync, cancellationToken);
             db.ChangeTracker.Clear();
@@ -94,14 +95,16 @@ public class DiscoveryWorker(
             var formasLive = active.Contains("formas") && await RunSourceAsync("Formas",
                 scope.ServiceProvider.GetRequiredService<FormasImporter>().ImportAsync, cancellationToken);
             db.ChangeTracker.Clear();
-            var websiteResults = await websiteScan;
-            await OpportunitiesFromRemovedSources(db.Opportunities, db.FundingSources).ExecuteDeleteAsync(cancellationToken);
-            await StoreWebsiteScansAsync(db, websites, websiteResults, cancellationToken);
             var integrated = new Dictionary<string, bool> {
                 ["eurostars"] = eurostarsLive, ["vinnova"] = vinnovaLive, ["eu"] = euLive, ["formas"] = formasLive
             };
-            foreach (var source in sources.Where(source => integrated.ContainsKey(source.Kind)))
-                await SaveScanStatusAsync(db, source.Id, integrated[source.Kind] ? "checked" : "unavailable", cancellationToken);
+            var fallbackSources = sources.Where(source => integrated.TryGetValue(source.Kind, out var success) && !success).ToArray();
+            var fallbackScan = ScanWebsitesAsync(fallbackSources, websiteImporter, cancellationToken);
+            var websiteResults = (await websiteScan).Concat(await fallbackScan).ToArray();
+            await OpportunitiesFromRemovedSources(db.Opportunities, db.FundingSources).ExecuteDeleteAsync(cancellationToken);
+            await StoreWebsiteScansAsync(db, websites.Concat(fallbackSources).ToArray(), websiteResults, cancellationToken);
+            foreach (var source in sources.Where(source => integrated.TryGetValue(source.Kind, out var success) && success))
+                await SaveScanStatusAsync(db, source.Id, "checked", cancellationToken);
             await matchingService.UpdateMatchesAsync(cancellationToken);
             var failed = new List<string>();
             if (active.Contains("vinnova") && !vinnovaLive) failed.Add("Vinnova");
