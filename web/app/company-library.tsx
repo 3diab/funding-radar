@@ -213,14 +213,14 @@ export function CompanyLibrary() {
             disabled={pending} aria-describedby="company-files-help" onChange={event => {
               const picked = Array.from(event.target.files ?? []);
               event.target.value = '';
-              if (picked.some(file => file.size === 0 || file.size > 25 * 1024 * 1024)) {
-                setMessage('Filer måste vara större än 0 byte och högst 25 MB.');
+              if (picked.some(file => file.size === 0 || file.size > 50 * 1024 * 1024)) {
+                setMessage('Filer måste vara större än 0 byte och högst 50 MB.');
                 return;
               }
               setFiles(current => [...current, ...picked]);
               setMessage('');
             }} /></label>
-          <p id="company-files-help">PDF och Office-filer upp till 25 MB per fil. Bilagorna laddas upp när du sparar.</p>
+          <p id="company-files-help">PDF och Office-filer upp till 50 MB per fil. Bilagorna laddas upp när du sparar.</p>
           {(attachments.length > 0 || files.length > 0) && <ul className="source-list">
             {attachments.map(file => <li key={file.id}>
               <a href={`/api/company-library/${editor.id}/files/${file.id}`}>{file.name}</a>

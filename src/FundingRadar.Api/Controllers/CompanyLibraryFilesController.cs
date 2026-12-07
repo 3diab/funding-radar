@@ -18,7 +18,7 @@ namespace FundingRadar.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class CompanyLibraryFilesController(AppDbContext db) : ControllerBase
 {
-    private const int MaxFileSize = 25 * 1024 * 1024;
+    private const int MaxFileSize = 50 * 1024 * 1024;
     private const int RequestLimit = MaxFileSize + 64 * 1024;
 
     [HttpGet]
@@ -34,11 +34,11 @@ public class CompanyLibraryFilesController(AppDbContext db) : ControllerBase
     {
         var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
         if (name.Length is 0 or > 255 || name.Any(char.IsControl) || file.Length is <= 0 or > MaxFileSize)
-            return BadRequest(new { message = "Välj en fil på högst 25 MB med ett giltigt filnamn." });
+            return BadRequest(new { message = "Välj en fil på högst 50 MB med ett giltigt filnamn." });
 
-        using var buffer = new MemoryStream((int)file.Length);
-        await file.CopyToAsync(buffer, token);
-        var data = buffer.ToArray();
+        await using var stream = file.OpenReadStream();
+        var data = new byte[(int)file.Length];
+        await stream.ReadExactlyAsync(data.AsMemory(), token);
         if (!MatchesFormat(name, data))
             return BadRequest(new { message = "Ladda upp en giltig PDF-, Word-, Excel- eller PowerPoint-fil." });
 
