@@ -6,6 +6,7 @@ import { vinnovaPage } from './vinnova-links';
 import { AccessGate } from './access-gate';
 import { Sources } from './sources';
 import { Digest } from './digest';
+import { ProposalStudio } from './proposal-studio';
 
 interface Opportunity {
   id: number;
@@ -469,7 +470,7 @@ function InboxMultiSelect<T extends string>({ label, groupLabel, options, select
 }
 
 function Portal({ lock }: { lock: () => void }) {
-  const [tab, setTab] = useState<'inbox' | 'sources' | 'digest'>('inbox');
+  const [tab, setTab] = useState<'inbox' | 'sources' | 'digest' | 'proposals'>('inbox');
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -569,6 +570,8 @@ function Portal({ lock }: { lock: () => void }) {
               3D Interactive
             </button>
             <nav className="portal-nav" aria-label="Funding Radar">
+              <button type="button" aria-current={tab === 'proposals' ? 'page' : undefined}
+                onClick={() => setTab('proposals')}>Förslagsverkstad</button>
               <button type="button" aria-current={tab === 'inbox' ? 'page' : undefined}
                 onClick={showInbox}>Inkorg</button>
               <button type="button" aria-current={tab === 'sources' ? 'page' : undefined}
@@ -594,6 +597,7 @@ function Portal({ lock }: { lock: () => void }) {
 
       {tab === 'sources' && <Sources onKeywordsChanged={retry} />}
       {tab === 'digest' && <Digest />}
+      {tab === 'proposals' && <ProposalStudio />}
       <main className="shell inbox" hidden={tab !== 'inbox'}>
         <section aria-labelledby="inbox-title">
           <div className="section-heading">

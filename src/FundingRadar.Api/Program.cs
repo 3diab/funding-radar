@@ -12,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using FundingRadar.Infrastructure.Data;
 using FundingRadar.Api.HostedServices;
 using FundingRadar.Api.Services;
+using FundingRadar.Api.Controllers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -44,6 +45,14 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return Task.CompletedTask;
     };
+}).AddCookie(ProposalStudioController.Scheme, options =>
+{
+    options.Cookie.Name = "__Secure-FundingRadarProposal";
+    options.Cookie.Path = "/api/proposal-studio";
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.ExpireTimeSpan = TimeSpan.FromHours(4);
 });
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>

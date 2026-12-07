@@ -48,6 +48,7 @@ public class AccessController : ControllerBase
     public async Task<IActionResult> Lock()
     {
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        await HttpContext.SignOutAsync(ProposalStudioController.Scheme);
         return NoContent();
     }
 
