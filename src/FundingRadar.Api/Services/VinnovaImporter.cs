@@ -20,7 +20,7 @@ namespace FundingRadar.Api.Services;
 
 public class VinnovaImporter(HttpClient client, AppDbContext db, ILogger<VinnovaImporter> logger)
 {
-    private const string SourceName = "Vinnova";
+    internal const string SourceName = "Vinnova";
     private const string Feed = "https://data.vinnova.se/api/ansokningsomgangar/";
     private static readonly Uri Website = new("https://www.vinnova.se");
     private const string Search = "https://www.vinnova.se/sok-finansiering/hitta-finansiering/Search/";

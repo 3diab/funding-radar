@@ -95,6 +95,7 @@ public class DiscoveryWorker(
                 scope.ServiceProvider.GetRequiredService<FormasImporter>().ImportAsync, cancellationToken);
             db.ChangeTracker.Clear();
             var websiteResults = await websiteScan;
+            await OpportunitiesFromRemovedSources(db.Opportunities, db.FundingSources).ExecuteDeleteAsync(cancellationToken);
             await StoreWebsiteScansAsync(db, websites, websiteResults, cancellationToken);
             var integrated = new Dictionary<string, bool> {
                 ["eurostars"] = eurostarsLive, ["vinnova"] = vinnovaLive, ["eu"] = euLive, ["formas"] = formasLive
@@ -119,6 +120,27 @@ public class DiscoveryWorker(
             logger.LogError(ex, "Sökningen efter utlysningar misslyckades.");
             return new(false, ["Funding Radar"]);
         }
+    }
+
+    internal static IQueryable<Opportunity> OpportunitiesFromRemovedSources(IQueryable<Opportunity> opportunities,
+        IQueryable<FundingSource> sources)
+    {
+        var active = sources.Where(source => source.Active);
+        var removed = sources.Where(source => !source.Active);
+        var withImporter = opportunities.Select(item => new
+        {
+            Item = item,
+            Kind = item.SourceReference != null && item.SourceReference.StartsWith("website:") ? null :
+                item.SourceName == VinnovaImporter.SourceName ? "vinnova" :
+                item.SourceName == EuropeanFundingImporter.SourceName ? "eu" :
+                item.SourceName == EurostarsImporter.SourceName ? "eurostars" :
+                item.SourceName == FormasImporter.SourceName ? "formas" : null
+        });
+        return withImporter.Where(row =>
+                removed.Any(source => row.Item.SourceReference == "website:" + source.Id.ToString()) ||
+                (row.Kind != null && removed.Any(source => source.Kind == row.Kind) &&
+                    !active.Any(source => source.Kind == row.Kind)))
+            .Select(row => row.Item);
     }
 
     private static async Task<WebsiteSourceImporter.Scan[]> ScanWebsitesAsync(FundingSource[] sources,

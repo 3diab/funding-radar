@@ -17,7 +17,7 @@ namespace FundingRadar.Api.Services;
 
 public class FormasImporter(HttpClient client, AppDbContext db)
 {
-    private const string SourceName = "Formas";
+    internal const string SourceName = "Formas";
     private const string Listing = "https://formas.se/soka-finansiering/alla-utlysningar.html";
     private const string Portlet = "12.42239a9c1666b7348d25b3c5";
     private const string Archive = "3.42239a9c1666b7348d2535a7";
