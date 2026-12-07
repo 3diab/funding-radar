@@ -27,6 +27,8 @@ internal sealed class WebsiteSourceImporter : IDisposable
     private static readonly Regex FeedLinks = new(
         """<link\b(?=[^>]*type\s*=\s*["']application/(?:rss|atom)\+xml["'])[^>]*href\s*=\s*["'](?<url>[^"']+)["'][^>]*>""",
         RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+    private static readonly Uri EsfListing = new("https://www.esf.se/utlysningar/");
+    private const string EsfEndpoint = "https://www.esf.se/wp-json/esf/v1/load-announcements";
     private readonly HttpClient _client = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -44,6 +46,8 @@ internal sealed class WebsiteSourceImporter : IDisposable
         try
         {
             if (!Uri.TryCreate(source.Url, UriKind.Absolute, out var address)) return new("unavailable", []);
+            if (address.Host is "www.esf.se" or "esf.se" && address.AbsolutePath.TrimEnd('/') == "/utlysningar")
+                return await ScanEsfAsync(token);
             var (page, body) = await GetAsync(address, token);
             var scan = Parse(page, body, DateTime.UtcNow);
             if (scan.Status != "needs-link") return scan;
@@ -58,10 +62,64 @@ internal sealed class WebsiteSourceImporter : IDisposable
             return scan;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
-            ex is HttpRequestException or SocketException or System.IO.IOException or OperationCanceledException or RegexMatchTimeoutException)
+            ex is HttpRequestException or SocketException or System.IO.IOException or OperationCanceledException or
+                RegexMatchTimeoutException or JsonException)
         {
             return new("unavailable", []);
         }
+    }
+
+    private async Task<Scan> ScanEsfAsync(CancellationToken token)
+    {
+        var items = new List<Item>();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, DigestMail.Stockholm));
+        int pages;
+        var page = 1;
+        do
+        {
+            var url = new Uri($"{EsfEndpoint}?post_type=announcement&fund=ESF%2B&statuses=%C3%96ppen&per_page=30&page={page++}");
+            var (_, body) = await GetAsync(url, token);
+            using var json = JsonDocument.Parse(body);
+            var root = json.RootElement;
+            if (!root.TryGetProperty("max_num_pages", out var pageCount) || !pageCount.TryGetInt32(out pages) ||
+                pages is < 0 or > 20 || !root.TryGetProperty("html", out var markup) ||
+                markup.ValueKind != JsonValueKind.String)
+                throw new JsonException("ESF-rådet returnerade en ogiltig lista.");
+
+            var html = markup.GetString()!;
+            var parsed = ParseEsf(html, today);
+            if (pages > 0 && !html.Contains("tag-ongoing", StringComparison.Ordinal))
+                throw new JsonException("ESF-rådets öppna utlysningar saknade förväntad märkning.");
+            items.AddRange(parsed);
+        } while (page <= pages);
+        return new("checked", items.DistinctBy(item => item.Url).ToArray());
+    }
+
+    internal static IReadOnlyList<Item> ParseEsf(string html, DateOnly today)
+    {
+        var items = new List<Item>();
+        foreach (Match article in Regex.Matches(html, @"<article\b[^>]*>(?<card>.*?)</article\s*>",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline, TimeSpan.FromSeconds(1)))
+        {
+            var card = article.Groups["card"].Value;
+            if (!card.Contains("tag-ongoing", StringComparison.Ordinal)) continue;
+            var title = Regex.Match(card, """<h3\b[^>]*>\s*<a\b[^>]*href="(?<url>[^"]+)"[^>]*>(?<title>.*?)</a>""",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline, TimeSpan.FromSeconds(1));
+            var deadline = Regex.Match(card, """<strong>\s*Stänger:\s*</strong>\s*<span>\s*<time\b[^>]*datetime="(?<date>\d{4}-\d{2}-\d{2})" """.TrimEnd(),
+                RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+            if (!title.Success || !TryLink(EsfListing, WebUtility.HtmlDecode(title.Groups["url"].Value), out var link) ||
+                link.Host != EsfListing.Host || link.AbsolutePath != "/utlysningar/utlysning/" ||
+                !DateOnly.TryParseExact(deadline.Groups["date"].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var date) || date < today)
+                continue;
+
+            var summary = Regex.Match(card, """<div class="summary">(?<text>.*?)</div>""", RegexOptions.Singleline,
+                TimeSpan.FromSeconds(1));
+            static string Clean(string value) => WebUtility.HtmlDecode(Regex.Replace(value, "<[^>]*>", "")).Trim();
+            items.Add(new(Clean(title.Groups["title"].Value), link.AbsoluteUri,
+                Clean(summary.Groups["text"].Value), date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), true));
+        }
+        return items;
     }
 
     private async Task<(Uri Address, string Body)> GetAsync(Uri address, CancellationToken token)
