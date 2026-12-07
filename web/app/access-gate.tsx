@@ -69,7 +69,7 @@ export function AccessGate({ children }: { children: (lock: () => void) => React
         <h1>Funding Radar<span className="brand-dot" aria-hidden="true" /></h1>
         {access === 'loading' ? <p role="status">Kontrollerar åtkomst…</p> : (
           <form onSubmit={unlock}>
-            <label htmlFor="radar-password">Gemensamt lösenord</label>
+            <label htmlFor="radar-password">Lösenord</label>
             <input id="radar-password" type="password" autoComplete="current-password"
               value={password} onChange={event => setPassword(event.target.value)} maxLength={256} required />
             <button type="submit" disabled={pending}>{pending ? 'Öppnar…' : 'Öppna Funding Radar'}</button>
