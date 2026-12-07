@@ -18,7 +18,7 @@ using FundingRadar.Core.Models;
 
 namespace FundingRadar.Api.Services;
 
-internal sealed class WebsiteSourceImporter : IDisposable
+internal sealed partial class WebsiteSourceImporter : IDisposable
 {
     private const int MaxBytes = 2_000_000;
     private static readonly Regex JsonScripts = new(
@@ -46,6 +46,11 @@ internal sealed class WebsiteSourceImporter : IDisposable
         try
         {
             if (!Uri.TryCreate(source.Url, UriKind.Absolute, out var address)) return new("unavailable", []);
+            if (IsFundingPortal(address))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(35));
+                return await ScanFundingPortalAsync(address, token);
+            }
             if (address.Host is "www.esf.se" or "esf.se" && address.AbsolutePath.TrimEnd('/') == "/utlysningar")
                 return await ScanEsfAsync(token);
             var (page, body) = await GetAsync(address, token);
@@ -277,5 +282,6 @@ internal sealed class WebsiteSourceImporter : IDisposable
     public void Dispose() => _client.Dispose();
 
     internal sealed record Scan(string Status, IReadOnlyList<Item> Items);
-    internal sealed record Item(string Title, string Url, string Description, DateTime Deadline, bool DateOnly);
+    internal sealed record Item(string Title, string Url, string Description, DateTime? Deadline, bool DateOnly,
+        bool? RequiresSignIn = null);
 }

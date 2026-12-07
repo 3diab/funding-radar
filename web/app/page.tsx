@@ -13,6 +13,7 @@ interface Opportunity {
   sourceName: string;
   sourceUrl: string;
   sourceReference: string | null;
+  requiresSignIn?: boolean | null;
   description: string;
   deadline: string | null;
   deadlineDateOnly: boolean;
@@ -239,7 +240,8 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved }: {
         </section>
         <section className="eligibility">
           <h3>Vem kan söka och vilka parter krävs?</h3>
-          <p className="details-description">{opportunity.eligibility || requirements?.eligibility || (!isVinnovaData || requirementsDone
+          <p className="details-description">{opportunity.eligibility || requirements?.eligibility ||
+            (opportunity.requiresSignIn ? 'Logga in hos källan för att läsa de fullständiga ansökningsvillkoren.' : null) || (!isVinnovaData || requirementsDone
             ? 'Villkoren kunde inte hämtas till detaljvyn. Läs dem hos källan.'
             : 'Hämtar ansökningsvillkor…')}</p>
           {opportunity.sourceName === 'Eureka · Eurostars' && (
@@ -258,6 +260,10 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved }: {
         )}
         <h3>Om utlysningen</h3>
         <p className="details-description">{opportunity.description?.trim() || requirements?.scope || 'Källan har ingen beskrivning.'}</p>
+        {opportunity.requiresSignIn && (
+          <p className="notice">Källan kräver inloggning för fullständiga detaljer.
+            {opportunity.deadline === null && ' Sista ansökningsdag framgår inte av den publika listan.'}</p>
+        )}
         {opportunity.reasonForMatch && (
           <>
             <h3>Matchningsmotivering</h3>
@@ -266,7 +272,8 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved }: {
         )}
         {publicPage && (
           <a className="details-link" href={publicPage} target="_blank" rel="noopener noreferrer">
-            {isVinnovaData ? 'Öppna hos Vinnova' : 'Öppna utlysningen hos källan'}
+            {isVinnovaData ? 'Öppna hos Vinnova' : opportunity.requiresSignIn
+              ? 'Öppna hos källan (inloggning krävs)' : 'Öppna utlysningen hos källan'}
             <span aria-hidden="true"> ↗</span>
           </a>
         )}

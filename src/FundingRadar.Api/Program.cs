@@ -94,6 +94,7 @@ await using (var scope = app.Services.CreateAsyncScope())
           ADD COLUMN IF NOT EXISTS "FundingNote" text,
           ADD COLUMN IF NOT EXISTS "Eligibility" text,
           ADD COLUMN IF NOT EXISTS "SourceReference" text,
+          ADD COLUMN IF NOT EXISTS "RequiresSignIn" boolean,
           ADD COLUMN IF NOT EXISTS "DeadlineDateOnly" boolean NOT NULL DEFAULT FALSE;
         """);
     await db.Database.ExecuteSqlRawAsync("""

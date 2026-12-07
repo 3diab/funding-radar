@@ -9,6 +9,7 @@ public class Opportunity
     public string Description { get; set; } = string.Empty;
     public string SourceUrl { get; set; } = string.Empty;
     public string? SourceReference { get; set; }
+    public bool? RequiresSignIn { get; set; }
     public string SourceName { get; set; } = string.Empty; // t.ex. "EU Portal", "Vinnova"
     public DateTime? Deadline { get; set; }
     public DateTime? OpensAt { get; set; }

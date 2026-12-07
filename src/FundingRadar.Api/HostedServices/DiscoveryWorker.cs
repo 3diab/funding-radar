@@ -182,8 +182,12 @@ public class DiscoveryWorker(
                 saved.SourceName = source.Name;
                 saved.Title = candidate.Title;
                 saved.Description = candidate.Description;
-                saved.Deadline = candidate.Deadline;
-                saved.DeadlineDateOnly = candidate.DateOnly;
+                if (candidate.Deadline.HasValue)
+                {
+                    saved.Deadline = candidate.Deadline;
+                    saved.DeadlineDateOnly = candidate.DateOnly;
+                }
+                saved.RequiresSignIn = candidate.RequiresSignIn ?? saved.RequiresSignIn;
             }
         }
         await db.SaveChangesAsync(token);
