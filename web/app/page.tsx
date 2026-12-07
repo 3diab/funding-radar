@@ -426,8 +426,22 @@ function InboxMultiSelect<T extends string>({ label, groupLabel, options, select
   selected: readonly T[];
   onChange: (selection: T[]) => void;
 }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    function closeOnOutsideClick(event: globalThis.MouseEvent) {
+      const details = menu.current;
+      if (details?.open && event.target instanceof Node && !details.contains(event.target)) {
+        details.open = false;
+      }
+    }
+
+    document.addEventListener('click', closeOnOutsideClick, true);
+    return () => document.removeEventListener('click', closeOnOutsideClick, true);
+  }, []);
+
   return (
-    <details className="status-filter">
+    <details ref={menu} className="status-filter">
       <summary className="refresh-button">
         {label} · {selected.length === options.length ? 'Alla' : `${selected.length} valda`}
       </summary>
