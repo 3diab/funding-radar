@@ -33,17 +33,16 @@ public class SourcesController(AppDbContext db, SourceCatalog catalog) : Control
             (url.Scheme != "https" && url.Scheme != "http") || url.UserInfo.Length != 0)
             return BadRequest(new { message = "Ange ett namn och en giltig webbadress." });
 
-        var address = new UriBuilder(url) { Fragment = "" }.Uri.AbsoluteUri;
-        if (address.TrimEnd('/') == SourceCatalog.VinnovaUrl.TrimEnd('/'))
-            address = SourceCatalog.VinnovaUrl;
-        if (address.TrimEnd('/') == SourceCatalog.EurostarsUrl.TrimEnd('/'))
-            address = SourceCatalog.EurostarsUrl;
+        var manualKind = request.Kind ?? "reference";
+        if (manualKind is not ("reference" or "funding" or "loan" or "event" or "partner"))
+            return BadRequest(new { message = "Välj en giltig källtyp." });
+        var (address, kind) = SourceCatalog.Resolve(url, manualKind);
 
         await catalog.EnsureAsync(cancellationToken);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "FundingSources" ("Name", "Url", "Kind", "Active")
-            VALUES ({name}, {address}, 'reference', TRUE)
-            ON CONFLICT ("Url") DO UPDATE SET "Name" = EXCLUDED."Name", "Active" = TRUE
+            VALUES ({name}, {address}, {kind}, TRUE)
+            ON CONFLICT ("Url") DO UPDATE SET "Name" = EXCLUDED."Name", "Kind" = EXCLUDED."Kind", "Active" = TRUE
             WHERE NOT "FundingSources"."Active";
             """, cancellationToken);
         if (inserted == 0) return Conflict(new { message = "Källan finns redan." });
@@ -60,5 +59,5 @@ public class SourcesController(AppDbContext db, SourceCatalog catalog) : Control
         return NoContent();
     }
 
-    public sealed record AddSource(string? Name, string? Url);
+    public sealed record AddSource(string? Name, string? Url, string? Kind = null);
 }

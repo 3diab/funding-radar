@@ -620,17 +620,18 @@ time,
 
 .source-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.4fr) auto;
   align-items: end;
   gap: .75rem;
 }
 .source-form label { display: grid; gap: .25rem; }
+.source-form select { min-width: 0; font: inherit; }
 .source-list { list-style: none; }
 .source-list li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .source-list li + li { padding-top: .75rem; margin-top: .75rem; border-top: 1px solid var(--dis); }
 .source-list a { color: var(--fjord); font-weight: 700; overflow-wrap: anywhere; }
 .source-list span { display: block; color: var(--sten); font-size: .875rem; }
-@media (max-width: 40rem) {
+@media (max-width: 52rem) {
   .source-form { grid-template-columns: minmax(0, 1fr); }
 }
 

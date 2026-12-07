@@ -88,12 +88,16 @@ public class DiscoveryWorker(
             var euLive = active.Contains("eu") && await RunSourceAsync("EU Funding & Tenders",
                 scope.ServiceProvider.GetRequiredService<EuropeanFundingImporter>().ImportAsync, cancellationToken);
             db.ChangeTracker.Clear();
+            var formasLive = active.Contains("formas") && await RunSourceAsync("Formas",
+                scope.ServiceProvider.GetRequiredService<FormasImporter>().ImportAsync, cancellationToken);
+            db.ChangeTracker.Clear();
             await matchingService.UpdateMatchesAsync(cancellationToken);
             var failed = new List<string>();
             if (active.Contains("vinnova") && !vinnovaLive) failed.Add("Vinnova");
             if (active.Contains("eu") && !euLive) failed.Add("EU Funding & Tenders");
             if (active.Contains("eurostars") && !eurostarsLive) failed.Add("Eurostars");
-            return new(vinnovaLive || euLive || eurostarsLive, failed.ToArray());
+            if (active.Contains("formas") && !formasLive) failed.Add("Formas");
+            return new(vinnovaLive || euLive || eurostarsLive || formasLive, failed.ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,11 +11,14 @@ public class SourceCatalog(AppDbContext db)
 {
     public const string VinnovaUrl = "https://www.vinnova.se/sok-finansiering/hitta-finansiering/";
     internal const string EurostarsUrl = "https://www.eurekanetwork.org/programmes-and-calls/eurostars/";
+    internal const string EuUrl = "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals";
+    internal const string FormasUrl = "https://formas.se/";
     private static readonly (string Name, string Url, string Kind)[] Seeds =
     [
         ("Vinnova", VinnovaUrl, "vinnova"),
         ("EU Funding & Tenders · Horizon Europe, EIC, Digital Europe och Creative Europe MEDIA",
-            "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/calls-for-proposals", "eu"),
+            EuUrl, "eu"),
+        ("Formas", FormasUrl, "formas"),
         ("Tillväxtverket · Regionalfonden", "https://tillvaxtverket.se/tillvaxtverket/sokfinansiering/planeradeutlysningar.1954.html", "funding"),
         ("Svenska ESF-rådet · ESF+", "https://www.esf.se/utlysningar/", "funding"),
         ("Region Stockholm · Regional utveckling", "https://www.regionstockholm.se/regional-utveckling/finansiering-och-stod-for-regional-utveckling/", "funding"),
@@ -51,6 +55,23 @@ public class SourceCatalog(AppDbContext db)
         ("Devpost · Hackathons", "https://devpost.com/hackathons", "event")
     ];
 
+    internal static (string Address, string Kind) Resolve(Uri url, string manualKind)
+    {
+        var address = new UriBuilder(url) { Fragment = "" }.Uri.AbsoluteUri;
+        var normalized = address.TrimEnd('/');
+        if (url.Host is "formas.se" or "www.formas.se") return (FormasUrl, "formas");
+        if (url.Host is "vinnova.se" or "www.vinnova.se" &&
+            url.AbsolutePath.TrimEnd('/') is "" or "/sok-finansiering/hitta-finansiering") return (VinnovaUrl, "vinnova");
+        if (url.Host is "eurekanetwork.org" or "www.eurekanetwork.org" &&
+            url.AbsolutePath.TrimEnd('/') == "/programmes-and-calls/eurostars") return (EurostarsUrl, "eurostars");
+        if (url.Host == "ec.europa.eu" &&
+            url.AbsolutePath.TrimEnd('/') == new Uri(EuUrl).AbsolutePath) return (EuUrl, "eu");
+
+        foreach (var seed in Seeds)
+            if (seed.Url.TrimEnd('/') == normalized) return (seed.Url, seed.Kind);
+        return (address, manualKind);
+    }
+
     public Task EnsureAsync(CancellationToken cancellationToken) => db.Database.ExecuteSqlInterpolatedAsync($"""
         SELECT pg_advisory_xact_lock(823157451);
         CREATE TABLE IF NOT EXISTS "FundingSources" (
@@ -64,8 +85,7 @@ public class SourceCatalog(AppDbContext db)
         SELECT name, url, kind, TRUE
         FROM unnest({Seeds.Select(item => item.Name).ToArray()}, {Seeds.Select(item => item.Url).ToArray()},
             {Seeds.Select(item => item.Kind).ToArray()}) AS seed(name, url, kind)
-        ON CONFLICT ("Url") DO NOTHING;
-        UPDATE "FundingSources" SET "Kind" = 'eurostars'
-        WHERE "Url" = {EurostarsUrl} AND "Kind" <> 'eurostars';
+        ON CONFLICT ("Url") DO UPDATE SET "Kind" = EXCLUDED."Kind"
+        WHERE "FundingSources"."Kind" <> EXCLUDED."Kind";
         """, cancellationToken);
 }

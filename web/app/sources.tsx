@@ -14,10 +14,12 @@ const sourceKinds: Record<string, string> = {
   vinnova: 'Automatisk bevakning',
   eu: 'Automatisk bevakning',
   eurostars: 'Automatisk bevakning',
+  formas: 'Automatisk bevakning',
   funding: 'Finansiering · manuell bevakning',
   loan: 'Lån · manuell bevakning',
   event: 'Hackathon eller game jam · manuell bevakning',
   partner: 'Forsknings- eller samverkanspartner',
+  reference: 'Manuell bevakning',
 };
 
 async function listSources(signal?: AbortSignal): Promise<FundingSource[]> {
@@ -30,6 +32,7 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
   const [sources, setSources] = useState<FundingSource[] | null>(null);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
+  const [kind, setKind] = useState('funding');
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -49,7 +52,7 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
       const response = await fetch('/api/sources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, url }),
+        body: JSON.stringify({ name, url, kind }),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
@@ -88,8 +91,16 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
         <label>Namn<input value={name} onChange={event => setName(event.target.value)} maxLength={120} required /></label>
         <label>Webbadress<input type="url" value={url} onChange={event => setUrl(event.target.value)}
           placeholder="https://…" maxLength={2048} required /></label>
+        <label>Kategori<select value={kind} onChange={event => setKind(event.target.value)}>
+          <option value="funding">Finansiering</option>
+          <option value="loan">Lån</option>
+          <option value="event">Hackathon eller game jam</option>
+          <option value="partner">Forsknings- eller samverkanspartner</option>
+          <option value="reference">Övrig källa</option>
+        </select></label>
         <button type="submit" className="refresh-button" disabled={pending}>Lägg till källa</button>
       </form>
+      <p>Funding Radar känner igen källor med automatisk import. Övriga sparas för manuell bevakning.</p>
       <p className="refresh-message" role="status">{message}</p>
       <Keywords onChanged={onKeywordsChanged} />
       {sources && sources.length > 0 && <h3>Sparade källor</h3>}
