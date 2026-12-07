@@ -443,6 +443,14 @@ time,
   margin: 0;
 }
 
+.details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  margin-bottom: 1rem;
+}
+
 .details-body h3 {
   margin: 1rem 0 .25rem;
   color: var(--fjord);

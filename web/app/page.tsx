@@ -228,6 +228,34 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
             </dd>
           </div>
         </dl>
+        <div className="details-actions">
+          <button type="button" className="refresh-button" onClick={() => onStartProposal(opportunity.id)}>
+            Öppna i Förslagsverkstad
+          </button>
+          {publicPage && (
+            <a className="details-link" href={publicPage} target="_blank" rel="noopener noreferrer">
+              {isVinnovaData ? 'Öppna hos Vinnova' : opportunity.requiresSignIn
+                ? 'Öppna hos källan (inloggning krävs)' : 'Öppna utlysningen hos källan'}
+              <span aria-hidden="true"> ↗</span>
+            </a>
+          )}
+          {isVinnovaData && !publicPage && (
+            <a className="details-link" href="https://www.vinnova.se/sok-finansiering/hitta-finansiering/"
+              target="_blank" rel="noopener noreferrer">
+              Hitta utlysningen hos Vinnova <span aria-hidden="true">↗</span>
+            </a>
+          )}
+        </div>
+        {opportunity.requiresSignIn && (
+          <p className="notice">Källan kräver inloggning för fullständiga detaljer.
+            {opportunity.deadline === null && ' Sista ansökningsdag framgår inte av den publika listan.'}</p>
+        )}
+        {opportunity.reasonForMatch && (
+          <>
+            <h3>Matchningsmotivering</h3>
+            <p>{opportunity.reasonForMatch}</p>
+          </>
+        )}
         <section>
           <h3>Finansiering</h3>
           <FundingSummary opportunity={opportunity} />
@@ -260,32 +288,6 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
         )}
         <h3>Om utlysningen</h3>
         <p className="details-description">{opportunity.description?.trim() || requirements?.scope || 'Källan har ingen beskrivning.'}</p>
-        <p><button type="button" className="refresh-button" onClick={() => onStartProposal(opportunity.id)}>
-          Öppna i Förslagsverkstad
-        </button></p>
-        {opportunity.requiresSignIn && (
-          <p className="notice">Källan kräver inloggning för fullständiga detaljer.
-            {opportunity.deadline === null && ' Sista ansökningsdag framgår inte av den publika listan.'}</p>
-        )}
-        {opportunity.reasonForMatch && (
-          <>
-            <h3>Matchningsmotivering</h3>
-            <p>{opportunity.reasonForMatch}</p>
-          </>
-        )}
-        {publicPage && (
-          <a className="details-link" href={publicPage} target="_blank" rel="noopener noreferrer">
-            {isVinnovaData ? 'Öppna hos Vinnova' : opportunity.requiresSignIn
-              ? 'Öppna hos källan (inloggning krävs)' : 'Öppna utlysningen hos källan'}
-            <span aria-hidden="true"> ↗</span>
-          </a>
-        )}
-        {isVinnovaData && !publicPage && (
-          <a className="details-link" href="https://www.vinnova.se/sok-finansiering/hitta-finansiering/"
-            target="_blank" rel="noopener noreferrer">
-            Hitta utlysningen hos Vinnova <span aria-hidden="true">↗</span>
-          </a>
-        )}
       </div>
     </dialog>
   );
