@@ -209,7 +209,9 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
         <dl className="details-facts">
           <div>
             <dt>Sista ansökningsdag</dt>
-            <dd><Deadline value={opportunity.deadline} withTime={!opportunity.deadlineDateOnly} /></dd>
+            <dd>{opportunity.deadline
+              ? <Deadline value={opportunity.deadline} withTime={!opportunity.deadlineDateOnly} />
+              : 'Ej angiven'}</dd>
           </div>
           <div>
             <dt>Matchning</dt>
@@ -229,7 +231,7 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
           </div>
         </dl>
         <div className="details-actions">
-          <button type="button" className="refresh-button" onClick={() => onStartProposal(opportunity.id)}>
+          <button type="button" className="refresh-button details-primary" onClick={() => onStartProposal(opportunity.id)}>
             Öppna i Förslagsverkstad
           </button>
           {publicPage && (
@@ -246,38 +248,39 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
             </a>
           )}
         </div>
-        {opportunity.requiresSignIn && (
-          <p className="notice">Källan kräver inloggning för fullständiga detaljer.
-            {opportunity.deadline === null && ' Sista ansökningsdag framgår inte av den publika listan.'}</p>
+        {opportunity.requiresSignIn && !publicPage && (
+          <p className="details-access">Källan kräver inloggning för fullständiga detaljer.</p>
         )}
         {opportunity.reasonForMatch && (
-          <>
+          <section className="details-match">
             <h3>Matchningsmotivering</h3>
             <p>{opportunity.reasonForMatch}</p>
-          </>
+          </section>
         )}
-        <section>
-          <h3>Finansiering</h3>
-          <FundingSummary opportunity={opportunity} />
-          {opportunity.fundingRate != null && (
-            <p>Stöd upp till {percentFormat.format(opportunity.fundingRate)} % av stödberättigande kostnader.</p>
-          )}
-          {(opportunity.fundingNote || requirements?.funding) && (
-            <p className="details-description">{opportunity.fundingNote || requirements?.funding}</p>
-          )}
-        </section>
-        <section className="eligibility">
-          <h3>Vem kan söka och vilka parter krävs?</h3>
-          <p className="details-description">{opportunity.eligibility || requirements?.eligibility ||
-            (opportunity.requiresSignIn ? 'Logga in hos källan för att läsa de fullständiga ansökningsvillkoren.' : null) || (!isVinnovaData || requirementsDone
-            ? 'Villkoren kunde inte hämtas till detaljvyn. Läs dem hos källan.'
-            : 'Hämtar ansökningsvillkor…')}</p>
-          {opportunity.sourceName === 'Eureka · Eurostars' && (
-            <a className="details-link" href="https://www.vinnova.se/eurostars/" target="_blank" rel="noopener noreferrer">
-              Svenska villkor hos Vinnova ↗
-            </a>
-          )}
-        </section>
+        <div className="details-summary">
+          <section className="details-panel">
+            <h3>Finansiering</h3>
+            <FundingSummary opportunity={opportunity} />
+            {opportunity.fundingRate != null && (
+              <p>Stöd upp till {percentFormat.format(opportunity.fundingRate)} % av stödberättigande kostnader.</p>
+            )}
+            {(opportunity.fundingNote || requirements?.funding) && (
+              <p className="details-description">{opportunity.fundingNote || requirements?.funding}</p>
+            )}
+          </section>
+          <section className="details-panel">
+            <h3>Vem kan söka och vilka parter krävs?</h3>
+            <p className="details-description">{opportunity.eligibility || requirements?.eligibility ||
+              (opportunity.requiresSignIn ? 'Logga in hos källan för att läsa de fullständiga ansökningsvillkoren.' : null) || (!isVinnovaData || requirementsDone
+              ? 'Villkoren kunde inte hämtas till detaljvyn. Läs dem hos källan.'
+              : 'Hämtar ansökningsvillkor…')}</p>
+            {opportunity.sourceName === 'Eureka · Eurostars' && (
+              <a className="details-link" href="https://www.vinnova.se/eurostars/" target="_blank" rel="noopener noreferrer">
+                Svenska villkor hos Vinnova ↗
+              </a>
+            )}
+          </section>
+        </div>
         {requirements && requirements.formal.length > 0 && (
           <section>
             <h3>Formella krav</h3>
@@ -286,8 +289,10 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
             </ul>
           </section>
         )}
-        <h3>Om utlysningen</h3>
-        <p className="details-description">{opportunity.description?.trim() || requirements?.scope || 'Källan har ingen beskrivning.'}</p>
+        <section>
+          <h3>Om utlysningen</h3>
+          <p className="details-description">{opportunity.description?.trim() || requirements?.scope || 'Källan har ingen beskrivning.'}</p>
+        </section>
       </div>
     </dialog>
   );
