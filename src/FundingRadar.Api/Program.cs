@@ -30,6 +30,10 @@ builder.Services.AddSingleton<WebsiteSourceImporter>();
 builder.Services.AddHttpClient<VinnovaRequirements>(client => client.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddHttpClient("ProposalAi", client => client.Timeout = TimeSpan.FromMinutes(3))
     .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient("ProposalEmbeddings", client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<ProposalEmbeddings>();
+builder.Services.AddScoped<CompanyLibraryRetrieval>();
 builder.Services.AddHttpClient<EuropeanFundingImporter>(client => client.Timeout = TimeSpan.FromSeconds(25));
 builder.Services.AddHttpClient<EurostarsImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddHttpClient<FormasImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
@@ -107,6 +111,21 @@ await using (var scope = app.Services.CreateAsyncScope())
             "Data" bytea NOT NULL
         );
         CREATE INDEX IF NOT EXISTS "IX_CompanyLibraryFiles_EntryId" ON "CompanyLibraryFiles" ("EntryId");
+        """);
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE EXTENSION IF NOT EXISTS vector;
+        CREATE TABLE IF NOT EXISTS "CompanyLibraryChunks" (
+            "EntryId" bigint NOT NULL REFERENCES "CompanyLibraryEntries" ("Id") ON DELETE CASCADE,
+            "FileId" bigint REFERENCES "CompanyLibraryFiles" ("Id") ON DELETE CASCADE,
+            "Version" integer NOT NULL,
+            "IndexKey" text NOT NULL,
+            "Position" integer NOT NULL,
+            "Content" text,
+            "Embedding" vector
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_CompanyLibraryChunks_Source_Position"
+            ON "CompanyLibraryChunks" ("EntryId", COALESCE("FileId", 0), "Position");
+        CREATE INDEX IF NOT EXISTS "IX_CompanyLibraryChunks_FileId" ON "CompanyLibraryChunks" ("FileId");
         """);
     await db.Database.ExecuteSqlRawAsync("""
         ALTER TABLE "CompanyProfiles"

@@ -21,6 +21,11 @@ services:
       - ProposalAi__BaseUrl=${PROPOSAL_AI_BASE_URL:-}
       - ProposalAi__ApiKey=${PROPOSAL_AI_API_KEY:-}
       - ProposalAi__Model=${PROPOSAL_AI_MODEL:-3DI-current}
+      - ProposalEmbeddings__BaseUrl=${PROPOSAL_EMBEDDINGS_BASE_URL:-}
+      - ProposalEmbeddings__ApiKey=${PROPOSAL_EMBEDDINGS_API_KEY:-}
+      - ProposalEmbeddings__Model=${PROPOSAL_EMBEDDINGS_MODEL:-bge-m3}
+      - ProposalEmbeddings__SimilarityThreshold=${PROPOSAL_EMBEDDINGS_SIMILARITY_THRESHOLD:-0.50}
+      - ProposalEmbeddings__TopK=${PROPOSAL_EMBEDDINGS_TOP_K:-12}
       - Smtp__Host=${SMTP_HOST:-}
       - Smtp__Port=${SMTP_PORT:-587}
       - Smtp__From=${SMTP_FROM:-}
