@@ -27,7 +27,7 @@ const RELAY_TOKEN = process.env.RELAY_TOKEN
 const CHAT_URL = process.env.CHAT_URL || 'http://192.168.5.189:8000'
 const CHAT_KEY = process.env.CHAT_API_KEY || ''
 const EMBED_URL = process.env.EMBED_URL || 'http://192.168.5.189:11434'
-const PORT = Number(process.env.PORT || 8788)
+const PORT = Number(process.env.PORT) || 8788
 const MAX_BODY = 2 * 1024 * 1024 // 2 MB, matches the API's own request limits
 
 if (!RELAY_TOKEN) {
