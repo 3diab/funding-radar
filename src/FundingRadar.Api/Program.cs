@@ -28,6 +28,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<SourceCatalog>();
 builder.Services.AddSingleton<WebsiteSourceImporter>();
 builder.Services.AddHttpClient<VinnovaRequirements>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient("ProposalAi", client => client.Timeout = TimeSpan.FromMinutes(3))
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient<EuropeanFundingImporter>(client => client.Timeout = TimeSpan.FromSeconds(25));
 builder.Services.AddHttpClient<EurostarsImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddHttpClient<FormasImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));

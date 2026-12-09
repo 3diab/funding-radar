@@ -18,6 +18,9 @@ services:
       - ConnectionStrings__DefaultConnection=Host=epgdxst46gm9nscr5vwleugm;Port=5432;Database=fundingradar;Username=postgres;Password=2nsQfdlKOBIG73pOXrRyxxHws2MZAd3DFzYAdrz8d4Q0wNcpMEh1JrntZQ0e7Vlj;
       - TZ=Europe/Stockholm
       - ASPNETCORE_URLS=http://+:5000
+      - ProposalAi__BaseUrl=${PROPOSAL_AI_BASE_URL:-}
+      - ProposalAi__ApiKey=${PROPOSAL_AI_API_KEY:-}
+      - ProposalAi__Model=${PROPOSAL_AI_MODEL:-3DI-current}
       - Smtp__Host=${SMTP_HOST:-}
       - Smtp__Port=${SMTP_PORT:-587}
       - Smtp__From=${SMTP_FROM:-}

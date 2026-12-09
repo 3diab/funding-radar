@@ -43,6 +43,11 @@ Use the public call fiche and an explicitly fictional concept, **Harbour Stories
 
 Keep the tab in the current Coolify app under Funding Radar’s existing shared access. Store document originals, extracted text, citations, and drafts privately, and verify that they are accessible only through the app’s authenticated routes. Keep the company library separate from call-specific uploads.
 
-The rehearsal uses the existing Funding Radar session. Choose a call from the inbox or open it directly from its detail view. The shared draft saves automatically after a short pause in typing and can be reopened under **Sparade utkast**. Saved drafts retain a snapshot of the call and can be reopened after the call leaves the inbox. Drafts can also be downloaded as labelled text files. Document uploads and AI are outside this build.
+The rehearsal uses the existing Funding Radar session. Choose a call from the inbox or open it directly from its detail view. The shared draft saves automatically after a short pause in typing and can be reopened under **Sparade utkast**. Saved drafts retain a snapshot of the call and can be reopened after the call leaves the inbox. Drafts can also be downloaded as labelled text files. See below for the local AI integration.
 
 Use public and synthetic material until 3DI decides whether proposal contents may leave its infrastructure. If inference must stay on-premises, record the Proxmox CPU, RAM, GPU and VRAM and evaluate a local model on the same rehearsal cases. Once private workspace access is verified, use an approved company profile and two or three redacted prior proposals to test retrieval and drafting.
+## Local proposal assistant
+
+Set `PROPOSAL_AI_BASE_URL` to the local model API base URL ending in `/v1` and set `PROPOSAL_AI_API_KEY` as a server-side secret. `PROPOSAL_AI_MODEL` defaults to `3DI-current`. These Compose variables map to the API's `ProposalAi` settings. The FundingRadar API container must be able to reach the model endpoint.
+
+Open an opportunity in **Inkorg**, then select **Öppna i Förslagsverkstad**. In **AI-assistent**, give the model a drafting task and optionally paste text from the call documents. The assistant reads the opportunity, current draft and excerpts from up to 12 of the most recently updated approved company entries. Review the suggestion before adding it to the autosaved draft. Uploaded files, document search and PDF export are outside this first assistant release.

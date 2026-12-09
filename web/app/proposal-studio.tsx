@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { CompanyLibrary } from './company-library';
+import { ProposalAssistant } from './proposal-assistant';
 
 interface ProposalCall {
   id: number;
@@ -222,7 +223,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
           <button type="button" className="refresh-button" onClick={onOpenInbox}>Välj utlysning i inkorgen</button>
         </p>
       )}
-      {call && (
+      {call && (<>
         <section className="notice proposal-draft">
           <h3>{call.title}</h3>
           {(call.description || draft?.description) && <p className="details-description">{call.description || draft?.description}</p>}
@@ -257,7 +258,15 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
             )}
           </>}
         </section>
-      )}
+        {draft && <ProposalAssistant key={call.id} callId={call.id} draft={draft.content}
+          onInsert={suggestion => setDrafts(current => ({
+            ...current,
+            [call.id]: {
+              ...current[call.id],
+              content: [current[call.id].content, suggestion].filter(Boolean).join('\n\n'),
+            },
+          }))} />}
+      </>)}
       </div>
     </main>
   );
