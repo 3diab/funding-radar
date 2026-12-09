@@ -4,3 +4,8 @@ node_modules/
 *.suo
 *.user
 logs/
+
+# Relay secrets
+relay/.env
+relay/bin/
+relay/tunnel.log
