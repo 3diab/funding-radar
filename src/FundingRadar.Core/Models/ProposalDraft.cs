@@ -10,6 +10,7 @@ public class ProposalDraft
     public string Title { get; set; } = string.Empty;
     public string SourceName { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public string CallDetails { get; set; } = "{}";
     public string Content { get; set; } = string.Empty;
     public int Version { get; set; }
     public DateTime UpdatedAt { get; set; }

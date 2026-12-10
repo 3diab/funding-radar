@@ -62,17 +62,24 @@ internal static class LibraryAttachmentText
         var text = new StringBuilder();
         do
         {
+            var sheetStart = text.Length;
+            var hasValue = false;
             text.AppendLine(reader.Name);
             while (text.Length < MaxTextLength && reader.Read())
             {
                 token.ThrowIfCancellationRequested();
                 for (var i = 0; i < reader.FieldCount && text.Length < MaxTextLength; i++)
                 {
-                    if (reader.GetValue(i) is { } value)
-                        text.Append(Convert.ToString(value, CultureInfo.InvariantCulture)).Append('\t');
+                    if (reader.GetValue(i) is { } cell)
+                    {
+                        var value = Convert.ToString(cell, CultureInfo.InvariantCulture);
+                        if (!string.IsNullOrWhiteSpace(value)) hasValue = true;
+                        text.Append(value).Append('\t');
+                    }
                 }
                 text.AppendLine();
             }
+            if (!hasValue) text.Length = sheetStart;
         } while (text.Length < MaxTextLength && reader.NextResult());
         return Limit(text);
     }

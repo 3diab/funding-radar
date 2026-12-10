@@ -140,7 +140,7 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
             var url = hit.Url ?? First(fields, "url");
             var callTitle = PlainText(First(fields, "callTitle") ?? First(fields, "caName") ?? hit.Summary ?? "");
             var scope = string.Join("\n\n", new[] { "description", "duration", "destinationDetails" }
-                .Select(key => PlainText(First(fields, key) ?? "")).Where(value => value.Length > 0).Distinct());
+                .Select(key => CallDescription(First(fields, key) ?? "")).Where(value => value.Length > 0).Distinct());
             var assessment = matcher.Score(callTitle, scope);
             var reference = First(fields, "callccm2Id");
             var nextDeadline = dates.Select(ParseTimestamp)
@@ -170,7 +170,7 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
         var title = First(fields, "title") ?? hit.Summary;
         if (!deadline.HasValue || string.IsNullOrWhiteSpace(title)) return null;
 
-        var description = PlainText(First(fields, "descriptionByte") ?? hit.Summary ?? "");
+        var description = CallDescription(First(fields, "descriptionByte") ?? hit.Summary ?? "");
         var opening = ParseDate(First(fields, "startDate"));
         if (identifier == "CREA-MEDIA-2027-DEVVGIM")
         {
@@ -221,6 +221,18 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
 
     private static string PlainText(string html) => WebUtility.HtmlDecode(
         Regex.Replace(Regex.Replace(html, @"</(?:p|li|h[1-6])>", "\n", RegexOptions.IgnoreCase), "<[^>]*>", "")).Trim();
+
+    private static string CallDescription(string html)
+    {
+        var text = PlainText(html);
+        var links = Regex.Matches(html, """<a\b[^>]*\bhref\s*=\s*["']([^"'<>]+)["']""", RegexOptions.IgnoreCase,
+                TimeSpan.FromSeconds(1))
+            .Select(match => WebUtility.HtmlDecode(match.Groups[1].Value))
+            .Select(value => Uri.TryCreate(new Uri(TopicPath), value, out var url) &&
+                url.Scheme is ("http" or "https") && string.IsNullOrEmpty(url.UserInfo) ? url.AbsoluteUri : null)
+            .OfType<string>().Where(url => !text.Contains(url, StringComparison.Ordinal)).Distinct().Take(8).ToArray();
+        return links.Length == 0 ? text : text + "\n\nKällänkar:\n" + string.Join('\n', links);
+    }
 
     private sealed record SearchResults(SearchHit[]? Results, int TotalResults);
     private sealed record SearchHit(string? Summary, Dictionary<string, string[]>? Metadata, string? Url);

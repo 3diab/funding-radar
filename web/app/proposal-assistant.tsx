@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { draftText, parseDraft } from './proposal-draft-format';
 import { ProposalText } from './proposal-text';
 
-interface TemplateSource {
+interface AttachmentSource {
   name: string;
   text: string;
   truncated: boolean;
@@ -14,6 +14,7 @@ export interface ChatTurn {
   question: string;
   answer: string;
   draftText?: string;
+  sources?: { url: string; error?: string }[];
 }
 
 export interface ChatReply {
@@ -24,11 +25,11 @@ export interface ChatReply {
 
 export interface ProposalChat {
   message: string;
-  templates: TemplateSource[];
+  attachments: AttachmentSource[];
   useDraft: boolean;
 }
 
-export const emptyProposalChat: ProposalChat = { message: '', templates: [], useDraft: false };
+export const emptyProposalChat: ProposalChat = { message: '', attachments: [], useDraft: false };
 const draftContextLimit = 12_000;
 
 function draftExcerpt(text: string) {
@@ -55,7 +56,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
   onReply: (reply: ChatReply) => void;
   onInsert: (suggestion: string) => boolean;
 }) {
-  const { message, templates, useDraft } = chat;
+  const { message, attachments, useDraft } = chat;
   const [error, setError] = useState('');
   const [working, setWorking] = useState<{ kind: 'reply' | 'upload'; label: string } | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -113,7 +114,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
         body: JSON.stringify({
           instruction: question,
           draft: useDraft && draft.trim() ? draftExcerpt(draft) : undefined,
-          templates: templates.length ? templates : undefined,
+          attachments: attachments.length ? attachments : undefined,
         }),
         signal,
       });
@@ -131,7 +132,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
   }
 
   async function attach(file: File) {
-    if (templates.length >= 3) return;
+    if (attachments.length >= 3) return;
     if (file.size === 0 || file.size > 10 * 1024 * 1024) {
       setError('Välj en fil på högst 10 MB som innehåller text.');
       return;
@@ -139,11 +140,11 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
     await run({ kind: 'upload', label: file.name }, async signal => {
       const form = new FormData();
       form.append('file', file);
-      const response = await fetch(`/api/proposal-drafts/${callId}/assistant/templates`, {
+      const response = await fetch(`/api/proposal-drafts/${callId}/assistant/attachments`, {
         method: 'POST', body: form, signal,
       });
-      const result = await readResult<TemplateSource>(response, 'Mallen kunde inte läsas.');
-      if (!signal.aborted) onChange(current => ({ ...current, templates: [...current.templates, result] }));
+      const result = await readResult<AttachmentSource>(response, 'Bilagan kunde inte läsas.');
+      if (!signal.aborted) onChange(current => ({ ...current, attachments: [...current.attachments, result] }));
     });
   }
 
@@ -174,8 +175,8 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
                   onClick={() => void send('Gå igenom utlysningen. Vilka krav behöver vi uppfylla och vad gör vi först?')}>
                   Gå igenom kraven
                 </button>
-                <button type="button" className="proposal-action" disabled={!!working || draftLocked || templates.length >= 3}
-                  onClick={chooseFile}>Bifoga en mall</button>
+                <button type="button" className="proposal-action" disabled={!!working || draftLocked || attachments.length >= 3}
+                  onClick={chooseFile}>Bifoga en fil</button>
               </div>
             </div>
           )}
@@ -189,6 +190,13 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
                   <h4>Förslag till utkast</h4>
                   <ProposalText text={turn.draftText} actions={addToDraft(turn.draftText, index)} />
                 </section>}
+                {!!turn.sources?.length && <details className="proposal-source-details">
+                  <summary>{turn.sources.some(source => source.error) ? 'Källor · vissa kunde inte läsas' : 'Lästa källor'}</summary>
+                  <ul>{turn.sources.map(source => <li key={source.url}>
+                    <a href={source.url} target="_blank" rel="noreferrer">{source.url}</a>
+                    {source.error && <div>{source.error}</div>}
+                  </li>)}</ul>
+                </details>}
               </div>
             </article>
           ))}
@@ -202,15 +210,15 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
         {error && <p className="proposal-compose-status" role="alert">{error}</p>}
         {working?.kind === 'upload' && <p className="proposal-compose-status" role="status">Läser {working.label}…</p>}
         <form className="proposal-composer" onSubmit={submit}>
-          {(templates.length > 0 || useDraft) && <ul className="proposal-attachments" aria-label="Bifogat underlag">
-            {templates.map((template, index) => (
+          {(attachments.length > 0 || useDraft) && <ul className="proposal-attachments" aria-label="Bifogat underlag">
+            {attachments.map((attachment, index) => (
               <li key={index}>
-                <span title={template.truncated ? 'Första 12 000 tecknen' : template.name}>
-                  {template.name}{template.truncated && ' (utdrag)'}
+                <span title={attachment.truncated ? 'Första 12 000 tecknen' : attachment.name}>
+                  {attachment.name}{attachment.truncated && ' (utdrag)'}
                 </span>
-                <button type="button" disabled={!!working} aria-label={`Ta bort ${template.name}`}
+                <button type="button" disabled={!!working} aria-label={`Ta bort ${attachment.name}`}
                   onClick={() => onChange(current => ({
-                    ...current, templates: current.templates.filter((_, position) => position !== index),
+                    ...current, attachments: current.attachments.filter((_, position) => position !== index),
                   }))}>×</button>
               </li>
             ))}
@@ -242,8 +250,8 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
             <details className="proposal-attachment-menu" ref={attachmentsMenu}>
               <summary aria-label="Lägg till underlag" title="Lägg till underlag">+</summary>
               <div>
-                <button type="button" className="proposal-action" disabled={!!working || draftLocked || templates.length >= 3}
-                  onClick={chooseFile}>Bifoga mall <small>PDF, Word, Excel eller TXT</small></button>
+                <button type="button" className="proposal-action" disabled={!!working || draftLocked || attachments.length >= 3}
+                  onClick={chooseFile}>Bifoga fil <small>PDF, DOCX, DOTX, XLSX eller TXT · 10 MB per fil</small></button>
                 {draft.trim() && <button type="button" className="proposal-action" disabled={!!working || useDraft}
                   onClick={() => {
                     if (attachmentsMenu.current) attachmentsMenu.current.open = false;

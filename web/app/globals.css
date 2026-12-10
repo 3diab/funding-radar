@@ -803,6 +803,14 @@ time,
   color: var(--fjord);
   font-size: .875rem;
 }
+.proposal-source-details {
+  margin-top: .75rem;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.proposal-source-details summary { color: var(--fjord); cursor: pointer; }
+.proposal-source-details ul { padding-inline-start: 1.25rem; }
+.proposal-source-details li + li { margin-top: .375rem; }
 .proposal-working {
   color: var(--sten);
   font-size: .9rem;

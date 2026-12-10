@@ -29,14 +29,16 @@ internal sealed partial class WebsiteSourceImporter : IDisposable
         RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
     private static readonly Uri EsfListing = new("https://www.esf.se/utlysningar/");
     private const string EsfEndpoint = "https://www.esf.se/wp-json/esf/v1/load-announcements";
-    private readonly HttpClient _client = new(new SocketsHttpHandler
+    private readonly HttpClient _client = new(CreatePublicHandler());
+
+    internal static SocketsHttpHandler CreatePublicHandler() => new()
     {
         AllowAutoRedirect = false,
         UseProxy = false,
         UseCookies = false,
         AutomaticDecompression = DecompressionMethods.All,
         ConnectCallback = ConnectPublicAsync
-    });
+    };
 
     public async Task<Scan> ScanAsync(FundingSource source, CancellationToken cancellationToken)
     {
@@ -164,7 +166,7 @@ internal sealed partial class WebsiteSourceImporter : IDisposable
         throw new HttpRequestException("Too many redirects.");
     }
 
-    private static bool AllowedUrl(Uri url) => url.IsAbsoluteUri && url.IsDefaultPort && url.UserInfo.Length == 0 &&
+    internal static bool AllowedUrl(Uri url) => url.IsAbsoluteUri && url.IsDefaultPort && url.UserInfo.Length == 0 &&
         url.Host.Contains('.') && (url.Scheme is "http" or "https");
 
     private static bool TryLink(Uri page, string? value, out Uri link)

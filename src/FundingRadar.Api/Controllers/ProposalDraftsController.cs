@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using FundingRadar.Api.Services;
 using FundingRadar.Core.Models;
 using FundingRadar.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -77,12 +78,7 @@ public class ProposalDraftsController(AppDbContext db) : ControllerBase
         if (request.Version == 0)
         {
             // Snapshot the call so deleting its source cannot delete or orphan the draft.
-            var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "ProposalDrafts" ("OpportunityId", "Title", "SourceName", "Description", "Content", "Version", "UpdatedAt", "WorkingNotes", "NotesVersion", "ChatLog")
-                SELECT "Id", "Title", "SourceName", "Description", {content}, 1, {now}, {ProposalDraft.InitialNotes}, gen_random_uuid(), '[]'::jsonb
-                FROM "Opportunities" WHERE "Id" = {id}
-                ON CONFLICT ("OpportunityId") DO NOTHING;
-                """, token);
+            var inserted = await ProposalCallSnapshot.CreateDraftAsync(db, id, content, now, ProposalDraft.InitialNotes, "[]", token);
             if (inserted > 0) return Ok(new { version = 1, updatedAt = now, notes = ProposalDraft.InitialNotes });
         }
         else
