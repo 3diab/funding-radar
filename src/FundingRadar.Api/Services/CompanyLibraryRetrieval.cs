@@ -30,8 +30,16 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
         {
             var vector = queryVectors[0];
             var indexKey = settings.IndexKey(vector.Length);
-            if (await IndexAsync(settings, indexKey, vector.Length, token))
-                return await RankAsync(indexKey, JsonSerializer.Serialize(vector), token);
+            try
+            {
+                if (await IndexAsync(settings, indexKey, vector.Length, token))
+                    return await RankAsync(indexKey, JsonSerializer.Serialize(vector), token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A missing chunks table or vector column must not break the assistant.
+                logger.LogError(ex, "Vector retrieval failed. Falling back to recent approved company library entries.");
+            }
         }
 
         logger.LogWarning("Proposal embeddings unavailable. Using recent approved company library entries.");

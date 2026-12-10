@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using FundingRadar.Infrastructure.Data;
 using FundingRadar.Api.HostedServices;
 using FundingRadar.Api.Services;
@@ -112,21 +113,30 @@ await using (var scope = app.Services.CreateAsyncScope())
         );
         CREATE INDEX IF NOT EXISTS "IX_CompanyLibraryFiles_EntryId" ON "CompanyLibraryFiles" ("EntryId");
         """);
-    await db.Database.ExecuteSqlRawAsync("""
-        CREATE EXTENSION IF NOT EXISTS vector;
-        CREATE TABLE IF NOT EXISTS "CompanyLibraryChunks" (
-            "EntryId" bigint NOT NULL REFERENCES "CompanyLibraryEntries" ("Id") ON DELETE CASCADE,
-            "FileId" bigint REFERENCES "CompanyLibraryFiles" ("Id") ON DELETE CASCADE,
-            "Version" integer NOT NULL,
-            "IndexKey" text NOT NULL,
-            "Position" integer NOT NULL,
-            "Content" text,
-            "Embedding" vector
-        );
-        CREATE UNIQUE INDEX IF NOT EXISTS "IX_CompanyLibraryChunks_Source_Position"
-            ON "CompanyLibraryChunks" ("EntryId", COALESCE("FileId", 0), "Position");
-        CREATE INDEX IF NOT EXISTS "IX_CompanyLibraryChunks_FileId" ON "CompanyLibraryChunks" ("FileId");
-        """);
+    try
+    {
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE EXTENSION IF NOT EXISTS vector;
+            CREATE TABLE IF NOT EXISTS "CompanyLibraryChunks" (
+                "EntryId" bigint NOT NULL REFERENCES "CompanyLibraryEntries" ("Id") ON DELETE CASCADE,
+                "FileId" bigint REFERENCES "CompanyLibraryFiles" ("Id") ON DELETE CASCADE,
+                "Version" integer NOT NULL,
+                "IndexKey" text NOT NULL,
+                "Position" integer NOT NULL,
+                "Content" text,
+                "Embedding" vector
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_CompanyLibraryChunks_Source_Position"
+                ON "CompanyLibraryChunks" ("EntryId", COALESCE("FileId", 0), "Position");
+            CREATE INDEX IF NOT EXISTS "IX_CompanyLibraryChunks_FileId" ON "CompanyLibraryChunks" ("FileId");
+            """);
+    }
+    catch (Exception ex)
+    {
+        // pgvector is optional: without it the assistant falls back to recent library entries.
+        // A database quirk here must not take down the whole application.
+        app.Logger.LogError(ex, "pgvector setup failed. Vector retrieval will be unavailable until the database supports it.");
+    }
     await db.Database.ExecuteSqlRawAsync("""
         ALTER TABLE "CompanyProfiles"
           ADD COLUMN IF NOT EXISTS "RemovedKeywords" text NOT NULL DEFAULT '';
