@@ -171,9 +171,35 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
         var entries = await db.CompanyLibraryEntries.AsNoTracking().Where(item => item.Approved)
             .OrderByDescending(item => item.UpdatedAt).ThenBy(item => item.Id).Take(12)
             .Select(item => new { item.Id, item.Kind, item.Title, item.SourceUrl, item.Content }).ToListAsync(token);
-        return entries.Select(item => new Evidence(item.Kind, item.Title, item.SourceUrl,
-            item.Content.Length > ChunkLength ? item.Content[..ChunkLength] + " [utdrag]" : item.Content,
-            "/api/company-library/" + item.Id.ToString(CultureInfo.InvariantCulture))).ToList();
+        var evidence = new List<Evidence>(entries.Count);
+        foreach (var item in entries)
+        {
+            // The vector index is unavailable in this fallback, so read attachment text directly
+            // instead of passing entries whose material only exists in files as empty.
+            var content = string.IsNullOrWhiteSpace(item.Content)
+                ? await AttachmentTextAsync(item.Id, token)
+                : item.Content;
+            evidence.Add(new Evidence(item.Kind, item.Title, item.SourceUrl,
+                content.Length > ChunkLength ? content[..ChunkLength] + " [utdrag]" : content,
+                "/api/company-library/" + item.Id.ToString(CultureInfo.InvariantCulture)));
+        }
+        return evidence;
+    }
+
+    private async Task<string> AttachmentTextAsync(long entryId, CancellationToken token)
+    {
+        var file = await db.CompanyLibraryFiles.AsNoTracking().Where(item => item.EntryId == entryId)
+            .OrderBy(item => item.Id).Select(item => new { item.Name, item.Data }).FirstOrDefaultAsync(token);
+        if (file is null) return "";
+        try
+        {
+            return (await LibraryAttachmentText.ReadAsync(file.Name, file.Data, token)).Trim();
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            logger.LogWarning("Could not extract text from company library attachment for entry {EntryId}.", entryId);
+            return "";
+        }
     }
 
     private static IEnumerable<string> Split(string content)
