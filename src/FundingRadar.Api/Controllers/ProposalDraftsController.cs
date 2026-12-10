@@ -19,8 +19,7 @@ namespace FundingRadar.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class ProposalDraftsController(AppDbContext db) : ControllerBase
 {
-    private const string RichDraftPrefix = "<!--fundingradar-draft-html:v1-->";
-    private const int RichDraftLimit = 600_000;
+    private const int DraftContentLimit = 2_000_000;
 
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken token) => Ok(await db.ProposalDrafts.AsNoTracking()
@@ -65,11 +64,11 @@ public class ProposalDraftsController(AppDbContext db) : ControllerBase
 
     [HttpPut("{id:long}")]
     [Consumes("application/json")]
-    [RequestSizeLimit(RichDraftLimit * 6 + 1_024)]
+    // A JSON-escaped UTF-16 code unit can take up to six request bytes.
+    [RequestSizeLimit(DraftContentLimit * 6 + 1_024)]
     public async Task<IActionResult> Save(long id, DraftUpdate request, CancellationToken token)
     {
-        if (request.Content is not { } content ||
-            content.Length > (content.StartsWith(RichDraftPrefix, System.StringComparison.Ordinal) ? RichDraftLimit : 100_000) ||
+        if (request.Content is not { Length: <= DraftContentLimit } content ||
             request.Version is < 0 or int.MaxValue ||
             (request.Version == 0 && string.IsNullOrWhiteSpace(content)))
             return BadRequest(new { message = "Utkastet är för långt eller har ett ogiltigt format." });

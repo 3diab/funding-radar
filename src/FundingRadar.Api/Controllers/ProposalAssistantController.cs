@@ -167,7 +167,8 @@ public sealed class ProposalAssistantController(
             new("system", """
                 Du hjälper 3D Interactive STHLM AB att arbeta fram ansökningsutkast i en dialog.
                 Följ användarens senaste fråga och bygg vidare på samtalet. Svara kort om användaren
-                inte ber om längre text. Använd alltid utlysningssnapshoten, lästa dokument och bilagor först.
+                inte ber om längre text. Dela en lång ansökan i avsnitt och avsluta på en tydlig avsnittsgräns.
+                Använd alltid utlysningssnapshoten, lästa dokument och bilagor först.
                 Be aldrig användaren att skicka utlysningens länkar, dokument eller deadline. Om något i underlaget
                 saknas eller inte gick att läsa, säg det kort och fortsätt med det som finns. Fråga bara om
                 projektspecifika uppgifter som saknas i allt tillgängligt underlag.
@@ -194,8 +195,9 @@ public sealed class ProposalAssistantController(
             previousTurn.Answer + previousTurn.DraftText, previousTurn.Question, sourceJson) is null)
         {
             messages.Add(new("user", Excerpt(previousTurn.Question, 700)!));
-            messages.Add(new("assistant", Excerpt(previousTurn.DraftText is { } draftText
-                ? previousTurn.Answer + "\n\n" + draftText : previousTurn.Answer, 2_500)!));
+            var previousAnswer = previousTurn.DraftText is { } draftText
+                ? previousTurn.Answer + "\n\n" + draftText : previousTurn.Answer;
+            messages.Add(new("assistant", previousTurn.Truncated ? EndExcerpt(previousAnswer, 2_500) : Excerpt(previousAnswer, 2_500)!));
         }
         var userMessage = "Källmaterial:\n" + sourceJson + "\n\nAnvändarens fråga:\n" + question;
         messages.Add(new("user", userMessage));
@@ -219,7 +221,8 @@ public sealed class ProposalAssistantController(
                 using var response = await client.SendAsync(message, budget.Token);
                 if (!response.IsSuccessStatusCode) break;
                 var result = await response.Content.ReadFromJsonAsync<Completion>(cancellationToken: budget.Token);
-                var suggestion = result?.Choices?.FirstOrDefault()?.Message?.Content?.Trim();
+                var choice = result?.Choices?.FirstOrDefault();
+                var suggestion = choice?.Message?.Content?.Trim();
                 if (string.IsNullOrWhiteSpace(suggestion)) break;
                 if (ProposalReplyPolicy.Check(suggestion, question, sourceJson) is { } issue)
                 {
@@ -239,6 +242,7 @@ public sealed class ProposalAssistantController(
                 var turn = new
                 {
                     question, answer = work.Answer, draftText = work.DraftText,
+                    truncated = choice?.FinishReason == "length",
                     sources = callDocuments.Length == 0 ? null : callDocuments.Select(document =>
                         new { url = document.Url, error = document.Error }).ToArray()
                 };
@@ -276,13 +280,20 @@ public sealed class ProposalAssistantController(
         return text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
     }
 
+    private static string EndExcerpt(string text, int length)
+    {
+        if (text.Length <= length) return text;
+        var start = text.Length - length;
+        return "[utdrag]\n" + text[(char.IsLowSurrogate(text[start]) ? start + 1 : start)..];
+    }
+
     public sealed record AssistantRequest(string? Instruction, string? Draft, string? CallMaterial,
         ChatTurn[]? History = null, AttachmentSource[]? Templates = null, AttachmentSource[]? Attachments = null);
-    public sealed record ChatTurn(string Question, string Answer, string? DraftText = null);
+    public sealed record ChatTurn(string Question, string Answer, string? DraftText = null, bool Truncated = false);
     public sealed record AttachmentSource(string Name, string Text, bool Truncated);
     private sealed record ChatMessage(string Role, string Content);
     private sealed record WorkspaceContext(Guid NotesVersion, string WorkingNotes, string? LastTurn);
     private sealed record Completion(Choice[]? Choices);
-    private sealed record Choice(Reply? Message);
+    private sealed record Choice(Reply? Message, [property: JsonPropertyName("finish_reason")] string? FinishReason = null);
     private sealed record Reply(string? Content);
 }

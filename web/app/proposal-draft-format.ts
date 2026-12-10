@@ -12,7 +12,7 @@ import { unified } from 'unified';
 
 // Keep the existing Content field readable by both draft formats.
 const richDraftPrefix = '<!--fundingradar-draft-html:v1-->';
-export const richDraftLimit = 600_000;
+export const draftContentLimit = 2_000_000;
 
 export const proposalDraftExtensions = [
   StarterKit.configure({ link: { openOnClick: false } }),
@@ -22,6 +22,7 @@ export const proposalDraftExtensions = [
 ];
 
 const schema = getSchema(proposalDraftExtensions);
+const textSerializers = getTextSerializersFromSchema(schema);
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkBreaks)
   .use(remarkRehype).use(rehypeStringify);
 
@@ -45,7 +46,7 @@ export function parseDraft(content: string): Node {
 }
 
 export function draftText(node: Node) {
-  return getText(node, { blockSeparator: '\n', textSerializers: getTextSerializersFromSchema(schema) });
+  return getText(node, { blockSeparator: '\n', textSerializers });
 }
 
 export function storeDraftHtml(html: string) {

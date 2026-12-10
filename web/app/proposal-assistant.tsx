@@ -14,6 +14,7 @@ export interface ChatTurn {
   question: string;
   answer: string;
   draftText?: string;
+  truncated?: boolean;
   sources?: { url: string; error?: string }[];
 }
 
@@ -45,11 +46,12 @@ async function readResult<T>(response: Response, fallback: string): Promise<T> {
   return result;
 }
 
-export function ProposalAssistant({ active, callId, draft, draftLocked, turns, chat, onChange, onReply, onInsert }: {
+export function ProposalAssistant({ active, callId, draft, draftLocked, readDraft, turns, chat, onChange, onReply, onInsert }: {
   active: boolean;
   callId: number;
   draft: string;
   draftLocked: boolean;
+  readDraft: () => string;
   turns: ChatTurn[];
   chat: ProposalChat;
   onChange: (update: (current: ProposalChat) => ProposalChat) => void;
@@ -108,12 +110,13 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
     if (!question) return;
     onChange(current => ({ ...current, message: question }));
     await run({ kind: 'reply', label: question }, async signal => {
+      const currentDraft = useDraft ? readDraft() : '';
       const response = await fetch(`/api/proposal-drafts/${callId}/assistant`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           instruction: question,
-          draft: useDraft && draft.trim() ? draftExcerpt(draft) : undefined,
+          draft: currentDraft.trim() ? draftExcerpt(currentDraft) : undefined,
           attachments: attachments.length ? attachments : undefined,
         }),
         signal,
@@ -190,6 +193,14 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, turns, c
                   <h4>Förslag till utkast</h4>
                   <ProposalText text={turn.draftText} actions={addToDraft(turn.draftText, index)} />
                 </section>}
+                {turn.truncated && <div className="proposal-text-actions">
+                  <span>Svaret nådde AI:ns längdgräns.</span>
+                  {index === turns.length - 1 && <button type="button" className="proposal-action"
+                    disabled={!!working || draftLocked}
+                    onClick={() => void send('Fortsätt där det senaste svaret avbröts. Upprepa inte den färdiga texten.')}>
+                    Fortsätt
+                  </button>}
+                </div>}
                 {!!turn.sources?.length && <details className="proposal-source-details">
                   <summary>{turn.sources.some(source => source.error) ? 'Källor · vissa kunde inte läsas' : 'Lästa källor'}</summary>
                   <ul>{turn.sources.map(source => <li key={source.url}>

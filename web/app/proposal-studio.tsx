@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CompanyLibrary } from './company-library';
 import { emptyProposalChat, ProposalAssistant, type ChatReply, type ChatTurn, type ProposalChat } from './proposal-assistant';
 import { ProposalDraftEditor, type ProposalDraftEditorHandle } from './proposal-draft-editor';
-import { richDraftLimit } from './proposal-draft-format';
+import { draftContentLimit } from './proposal-draft-format';
 import { ProposalText } from './proposal-text';
 
 interface ProposalCall {
@@ -25,7 +25,8 @@ interface SavedProposal {
 interface Draft {
   content: string;
   savedContent?: string;
-  problem?: 'error' | 'conflict';
+  problem?: 'error' | 'conflict' | 'limit';
+  editorPending?: boolean;
   version: number;
   description?: string;
   notes?: string;
@@ -70,7 +71,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
       setPane('chat');
     }
   }, [hidden, selectedId]);
-  const hasChanges = Object.values(drafts).some(needsSave);
+  const hasChanges = Object.values(drafts).some(item => item.editorPending || needsSave(item));
 
   useEffect(() => {
     if (hidden) return;
@@ -128,7 +129,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   useEffect(() => {
     if (savingId !== null || removing !== null) return;
     const queued = Object.entries(drafts).find(([key, item]) =>
-      Number(key) !== reloadId && !item.problem && item.content.length <= richDraftLimit && needsSave(item));
+      Number(key) !== reloadId && !item.problem && item.content.length <= draftContentLimit && needsSave(item));
     if (!queued) return;
     const [key, snapshot] = queued;
     const id = Number(key);
@@ -148,6 +149,10 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
         });
         if (response.status === 409) {
           stop('conflict');
+          return;
+        }
+        if (response.status === 413) {
+          stop('limit');
           return;
         }
         if (!response.ok) throw new Error();
@@ -170,8 +175,8 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
       }
     }
 
-    const timer = window.setTimeout(() => void save(), 700);
-    return () => window.clearTimeout(timer);
+    // The editor has already coalesced this snapshot. Only one versioned write runs at a time.
+    void save();
   }, [drafts, opportunities, reloadId, removing, saved, savingId]);
 
   async function remove(item: SavedProposal) {
@@ -225,7 +230,8 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
 
   function download() {
     if (!call) return;
-    const file = new Blob([`ÖVNINGSUTKAST – EJ FÖR INSÄNDNING\n${call.title}\n${call.sourceName}\n\n${draft?.plainText ?? ''}`],
+    const text = draftEditor.current?.getText() ?? draft?.plainText ?? '';
+    const file = new Blob([`ÖVNINGSUTKAST – EJ FÖR INSÄNDNING\n${call.title}\n${call.sourceName}\n\n${text}`],
       { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
@@ -237,11 +243,12 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
 
   const showWorkspace = view === 'workspace' && call !== undefined;
   const draftLocked = call !== undefined && (removing === call.id || reloadId === call.id);
-  const draftStatus = draft?.content.length > richDraftLimit ? 'Utkastet är för långt för att sparas. Förkorta det eller kopiera texten.'
+  const draftStatus = draft?.content.length > draftContentLimit || draft?.problem === 'limit'
+    ? 'Utkastet är för stort för att sparas. Förkorta det eller hämta en kopia.'
     : draft?.problem === 'conflict'
     ? 'En nyare version finns sparad. Hämta ditt utkast innan du läser in den sparade versionen.'
     : draft?.problem === 'error' ? 'Autosparningen misslyckades.'
-    : savingId === call?.id || (draft && needsSave(draft)) ? 'Sparar…'
+    : savingId === call?.id || (draft && (draft.editorPending || needsSave(draft))) ? 'Sparar…'
     : draft?.content ? 'Sparat' : '';
 
   return (
@@ -286,6 +293,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
         {draft && <>
           <ProposalAssistant key={call.id} active={showWorkspace && pane === 'chat' && !hidden}
             callId={call.id} draft={draft.plainText ?? ''} draftLocked={draftLocked}
+            readDraft={() => draftEditor.current?.getText() ?? draft.plainText ?? ''}
             turns={draft.turns ?? noTurns} chat={chats[call.id] ?? emptyProposalChat}
             onChange={update => setChats(current => ({
               ...current, [call.id]: update(current[call.id] ?? emptyProposalChat),
@@ -311,10 +319,16 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
                 if (!existing || existing.loadRevision !== draft.loadRevision || existing.plainText === plainText) return current;
                 return { ...current, [call.id]: { ...existing, plainText } };
               })}
+              onPending={() => setDrafts(current => {
+                const existing = current[call.id];
+                if (!existing || existing.loadRevision !== draft.loadRevision || existing.editorPending) return current;
+                return { ...current, [call.id]: { ...existing, editorPending: true } };
+              })}
               onChange={(content, plainText) => setDrafts(current => {
                 const existing = current[call.id];
                 if (!existing || existing.loadRevision !== draft.loadRevision) return current;
-                return { ...current, [call.id]: { ...existing, content, plainText } };
+                const problem = existing.problem === 'limit' && existing.content !== content ? undefined : existing.problem;
+                return { ...current, [call.id]: { ...existing, content, plainText, problem, editorPending: false } };
               })} />
           </section>
           <section className="proposal-document" hidden={pane !== 'notes'} aria-label="Arbetsanteckningar">

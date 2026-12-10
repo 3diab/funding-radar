@@ -1,22 +1,45 @@
 'use client';
 
-import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { getHTMLFromFragment, isNodeEmpty } from '@tiptap/core';
+import type { Node } from '@tiptap/pm/model';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { draftText, parseDraft, proposalDraftExtensions, storeDraftHtml } from './proposal-draft-format';
 import { copyProposalContent } from './proposal-text';
 
 export interface ProposalDraftEditorHandle {
   append: (markdown: string) => boolean;
+  getText: () => string;
+}
+
+interface PendingDraft {
+  doc: Node;
+  publish: (content: string, text: string) => void;
+  idleTimer: number;
+  maxTimer: number;
 }
 
 export const ProposalDraftEditor = forwardRef<ProposalDraftEditorHandle, {
   initialContent: string;
   locked: boolean;
   onReady: (text: string) => void;
+  onPending: () => void;
   onChange: (content: string, text: string) => void;
-}>(function ProposalDraftEditor({ initialContent, locked, onReady, onChange }, ref) {
+}>(function ProposalDraftEditor({ initialContent, locked, onReady, onPending, onChange }, ref) {
   const [copyStatus, setCopyStatus] = useState<'copied' | 'error'>();
   const [documentContent] = useState(() => typeof document === 'undefined' ? undefined : parseDraft(initialContent).toJSON());
+  const pending = useRef<PendingDraft | null>(null);
+  const flush = useCallback(() => {
+    const snapshot = pending.current;
+    if (!snapshot) return;
+    pending.current = null;
+    window.clearTimeout(snapshot.idleTimer);
+    window.clearTimeout(snapshot.maxTimer);
+    const { doc } = snapshot;
+    const content = isNodeEmpty(doc) ? '' : storeDraftHtml(getHTMLFromFragment(doc.content, doc.type.schema));
+    snapshot.publish(content, draftText(doc));
+  }, []);
+
   const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
@@ -35,10 +58,24 @@ export const ProposalDraftEditor = forwardRef<ProposalDraftEditorHandle, {
     },
     onCreate: ({ editor }) => onReady(draftText(editor.state.doc)),
     onUpdate: ({ editor }) => {
-      onChange(editor.isEmpty ? '' : storeDraftHtml(editor.getHTML()), draftText(editor.state.doc));
-      setCopyStatus(undefined);
+      if (pending.current) {
+        window.clearTimeout(pending.current.idleTimer);
+        pending.current.doc = editor.state.doc;
+        pending.current.idleTimer = window.setTimeout(flush, 700);
+      } else {
+        pending.current = {
+          doc: editor.state.doc,
+          publish: onChange,
+          idleTimer: window.setTimeout(flush, 700),
+          maxTimer: window.setTimeout(flush, 4_000),
+        };
+        onPending();
+        setCopyStatus(undefined);
+      }
     },
   });
+
+  useEffect(() => () => flush(), [flush]);
 
   useEffect(() => {
     editor?.setEditable(!locked, false);
@@ -51,6 +88,7 @@ export const ProposalDraftEditor = forwardRef<ProposalDraftEditorHandle, {
       if (editor.isEmpty) return editor.commands.setContent(blocks);
       return editor.commands.insertContentAt(editor.state.doc.content.size, blocks, { updateSelection: false });
     },
+    getText: () => editor ? draftText(editor.state.doc) : '',
   }), [editor]);
 
   const selection = useEditorState({
