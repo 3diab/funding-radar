@@ -35,7 +35,7 @@ internal sealed record ProposalCallSnapshot(string Title, string SourceName, str
 
     internal static Task BackfillAsync(AppDbContext db, CancellationToken token = default) =>
         db.Database.ExecuteSqlRawAsync("""UPDATE "ProposalDrafts" d SET "CallDetails" = """ + Fields +
-            """ FROM "Opportunities" o WHERE d."OpportunityId" = o."Id" AND d."CallDetails" = '{}'::jsonb""", token);
+            """ FROM "Opportunities" o WHERE d."OpportunityId" = o."Id" AND d."CallDetails" = '{{}}'::jsonb""", token);
 
     internal static Task<int> CreateDraftAsync(AppDbContext db, long id, string content, DateTime now, string notes,
         string chat, CancellationToken token) => db.Database.ExecuteSqlRawAsync(
