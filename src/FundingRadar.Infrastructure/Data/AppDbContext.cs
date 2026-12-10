@@ -23,6 +23,7 @@ public class AppDbContext : DbContext
         var draft = modelBuilder.Entity<ProposalDraft>();
         draft.HasKey(item => item.OpportunityId);
         draft.Property(item => item.OpportunityId).ValueGeneratedNever();
+        draft.Property(item => item.ChatLog).HasColumnType("jsonb");
         modelBuilder.Entity<CompanyLibraryFile>().HasOne<CompanyLibraryEntry>().WithMany()
             .HasForeignKey(file => file.EntryId).OnDelete(DeleteBehavior.Cascade);
         var delivery = modelBuilder.Entity<DigestDelivery>();

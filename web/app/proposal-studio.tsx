@@ -1,8 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CompanyLibrary } from './company-library';
-import { ProposalAssistant } from './proposal-assistant';
+import { emptyProposalChat, ProposalAssistant, type ChatReply, type ChatTurn, type ProposalChat } from './proposal-assistant';
+import { ProposalDraftEditor, type ProposalDraftEditorHandle } from './proposal-draft-editor';
+import { richDraftLimit } from './proposal-draft-format';
+import { ProposalText } from './proposal-text';
 
 interface ProposalCall {
   id: number;
@@ -25,7 +28,13 @@ interface Draft {
   problem?: 'error' | 'conflict';
   version: number;
   description?: string;
+  notes?: string;
+  turns?: ChatTurn[];
+  plainText?: string;
+  loadRevision?: number;
 }
+
+const noTurns: ChatTurn[] = [];
 
 function needsSave(draft: Draft) {
   return draft.content !== (draft.savedContent ?? '') && (draft.version > 0 || draft.content.trim().length > 0);
@@ -39,7 +48,10 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   hidden: boolean;
 }) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
-  const [view, setView] = useState<'drafts' | 'library'>('drafts');
+  const [chats, setChats] = useState<Record<number, ProposalChat>>({});
+  const [view, setView] = useState<'workspace' | 'proposals' | 'library'>('workspace');
+  const [pane, setPane] = useState<'chat' | 'draft' | 'notes'>('chat');
+  const draftEditor = useRef<ProposalDraftEditorHandle>(null);
   const [saved, setSaved] = useState<SavedProposal[]>([]);
   const [listError, setListError] = useState(false);
   const [savingId, setSavingId] = useState<number | null>(null);
@@ -53,7 +65,10 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   const call = liveCall ?? (savedCall && { ...savedCall, id: savedCall.opportunityId, description: '' });
   const draft = selectedId === null ? undefined : drafts[selectedId];
   useEffect(() => {
-    if (!hidden && selectedId !== null) setView('drafts');
+    if (!hidden && selectedId !== null) {
+      setView('workspace');
+      setPane('chat');
+    }
   }, [hidden, selectedId]);
   const hasChanges = Object.values(drafts).some(needsSave);
 
@@ -81,7 +96,14 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
         if (!response.ok && response.status !== 404) throw new Error();
         const loaded: Draft = response.ok ? await response.json() : { content: '', version: 0 };
         if (request.signal.aborted) return;
-        setDrafts(current => ({ ...current, [selectedId]: { ...loaded, savedContent: loaded.content } }));
+        setDrafts(current => ({
+          ...current,
+          [selectedId]: {
+            ...loaded,
+            savedContent: loaded.content,
+            loadRevision: (current[selectedId]?.loadRevision ?? 0) + 1,
+          },
+        }));
         setReloadId(null);
       })
       .catch(() => {
@@ -106,7 +128,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   useEffect(() => {
     if (savingId !== null || removing !== null) return;
     const queued = Object.entries(drafts).find(([key, item]) =>
-      Number(key) !== reloadId && !item.problem && needsSave(item));
+      Number(key) !== reloadId && !item.problem && item.content.length <= richDraftLimit && needsSave(item));
     if (!queued) return;
     const [key, snapshot] = queued;
     const id = Number(key);
@@ -129,11 +151,15 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
           return;
         }
         if (!response.ok) throw new Error();
-        const result: { version: number; updatedAt: string } = await response.json();
-        setDrafts(current => ({ ...current, [id]: { ...current[id], version: result.version, savedContent: snapshot.content } }));
+        const { version, updatedAt, notes }: { version: number; updatedAt: string; notes?: string } = await response.json();
+        setDrafts(current => ({
+          ...current, [id]: {
+            ...current[id], version, savedContent: snapshot.content, notes: current[id].notes ?? notes,
+          },
+        }));
         if (metadata) {
           setSaved(current => [{ opportunityId: id, title: metadata.title, sourceName: metadata.sourceName,
-            ...result }, ...current.filter(item => item.opportunityId !== id)]);
+            version, updatedAt }, ...current.filter(item => item.opportunityId !== id)]);
         } else {
           setListRevision(current => current + 1);
         }
@@ -149,7 +175,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   }, [drafts, opportunities, reloadId, removing, saved, savingId]);
 
   async function remove(item: SavedProposal) {
-    if (!window.confirm(`Ta bort det sparade utkastet för ”${item.title}”? Utkastet tas bort för alla i Funding Radar.`)) return;
+    if (!window.confirm(`Ta bort förslaget för ”${item.title}”? Utkast, samtal och arbetsanteckningar tas bort för alla i Funding Radar.`)) return;
     setRemoving(item.opportunityId);
     setRemoveMessage('');
     try {
@@ -166,17 +192,40 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
         delete remaining[item.opportunityId];
         return remaining;
       });
-      setRemoveMessage('Utkastet är borttaget.');
+      setChats(current => {
+        const remaining = { ...current };
+        delete remaining[item.opportunityId];
+        return remaining;
+      });
+      if (item.opportunityId === selectedId) onSelect(null);
+      setRemoveMessage('Förslaget är borttaget.');
     } catch {
-      setRemoveMessage('Utkastet kunde inte tas bort. Försök igen.');
+      setRemoveMessage('Förslaget kunde inte tas bort. Försök igen.');
     } finally {
       setRemoving(null);
     }
   }
 
+  function recordReply(call: ProposalCall, reply: ChatReply) {
+    setDrafts(current => {
+      const existing = current[call.id];
+      if (!existing) return current;
+      return {
+        ...current,
+        [call.id]: {
+          ...existing,
+          version: reply.createdVersion ?? existing.version,
+          notes: reply.notes,
+          turns: [...(existing.turns ?? noTurns), reply.turn],
+        },
+      };
+    });
+    setListRevision(current => current + 1);
+  }
+
   function download() {
     if (!call) return;
-    const file = new Blob([`ÖVNINGSUTKAST – EJ FÖR INSÄNDNING\n${call.title}\n${call.sourceName}\n\n${draft?.content ?? ''}`],
+    const file = new Blob([`ÖVNINGSUTKAST – EJ FÖR INSÄNDNING\n${call.title}\n${call.sourceName}\n\n${draft?.plainText ?? ''}`],
       { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
@@ -186,29 +235,117 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  const showWorkspace = view === 'workspace' && call !== undefined;
+  const draftLocked = call !== undefined && (removing === call.id || reloadId === call.id);
+  const draftStatus = draft?.content.length > richDraftLimit ? 'Utkastet är för långt för att sparas. Förkorta det eller kopiera texten.'
+    : draft?.problem === 'conflict'
+    ? 'En nyare version finns sparad. Hämta ditt utkast innan du läser in den sparade versionen.'
+    : draft?.problem === 'error' ? 'Autosparningen misslyckades.'
+    : savingId === call?.id || (draft && needsSave(draft)) ? 'Sparar…'
+    : draft?.content ? 'Sparat' : '';
+
   return (
-    <main className="shell inbox" hidden={hidden}>
-      <div className="section-heading"><h2>Förslagsverkstad</h2></div>
-      <div className="inbox-actions">
-        <button type="button" className="refresh-button" aria-pressed={view === 'drafts'}
-          onClick={() => setView('drafts')}>Utkast</button>
-        <button type="button" className="refresh-button" aria-pressed={view === 'library'}
-          onClick={() => setView('library')}>Företagsunderlag</button>
+    <main className="shell inbox proposal-studio" hidden={hidden}>
+      <div className="proposal-studio-bar">
+        <h2>Förslagsverkstad</h2>
+        <nav aria-label="Förslagsverkstad">
+          {call && <button type="button" className="proposal-action" aria-current={showWorkspace ? 'page' : undefined}
+            onClick={() => setView('workspace')}>Arbetsyta</button>}
+          <button type="button" className="proposal-action" aria-current={!showWorkspace && view !== 'library' ? 'page' : undefined}
+            onClick={() => setView('proposals')}>Alla förslag</button>
+          <button type="button" className="proposal-action" aria-current={view === 'library' ? 'page' : undefined}
+            onClick={() => setView('library')}>Företagsunderlag</button>
+        </nav>
       </div>
       {view === 'library' && <CompanyLibrary />}
-      <div hidden={view !== 'drafts'}>
-      <section className="notice proposal-draft">
-        <h3>Sparade utkast</h3>
-        {listError && <p role="alert">Sparade utkast kunde inte hämtas.</p>}
-        {!listError && saved.length === 0 && <p>Inga utkast sparade ännu.</p>}
+      {call && <section className="proposal-workbench" hidden={!showWorkspace}>
+        <header className="proposal-workbench-header">
+          <div className="proposal-call">
+            <h3>{call.title}</h3>
+            {(call.description || draft?.description)
+              ? <details>
+                <summary>{call.sourceName} · Om utlysningen</summary>
+                <p className="details-description">{call.description || draft?.description}</p>
+              </details>
+              : <p>{call.sourceName}</p>}
+          </div>
+          <nav className="proposal-workbench-nav" aria-label="Arbetsytans vyer">
+            <button type="button" className="proposal-action" aria-pressed={pane === 'chat'}
+              onClick={() => setPane('chat')}>Samtal</button>
+            <button type="button" className="proposal-action" aria-pressed={pane === 'draft'}
+              onClick={() => setPane('draft')}>Utkast</button>
+            <button type="button" className="proposal-action" aria-pressed={pane === 'notes'}
+              onClick={() => setPane('notes')}>Arbetsanteckningar</button>
+          </nav>
+        </header>
+        {loadError === call.id && <p className="proposal-load" role="alert">
+          Förslaget kunde inte hämtas.{' '}
+          <button type="button" className="proposal-action" onClick={() => setReloadId(call.id)}>Försök igen</button>
+        </p>}
+        {!draft && loadError !== call.id && <p className="proposal-load" role="status">Öppnar arbetsytan…</p>}
+        {draft && <>
+          <ProposalAssistant key={call.id} active={showWorkspace && pane === 'chat' && !hidden}
+            callId={call.id} draft={draft.plainText ?? ''} draftLocked={draftLocked}
+            turns={draft.turns ?? noTurns} chat={chats[call.id] ?? emptyProposalChat}
+            onChange={update => setChats(current => ({
+              ...current, [call.id]: update(current[call.id] ?? emptyProposalChat),
+            }))}
+            onReply={reply => recordReply(call, reply)}
+            onInsert={suggestion => draftEditor.current?.append(suggestion) ?? false} />
+          <section className="proposal-document" hidden={pane !== 'draft'} aria-labelledby="proposal-draft-title">
+            <div className="proposal-document-bar">
+              <h3 id="proposal-draft-title">Övningsutkast</h3>
+              {!!draft.plainText?.trim() && <button type="button" className="proposal-action" onClick={download}>Hämta .txt</button>}
+            </div>
+            {draftStatus && <p className="proposal-draft-status" role="status">{draftStatus}</p>}
+            {draft.problem === 'error' && <button type="button" className="proposal-action"
+              onClick={() => setDrafts(current => ({
+                ...current, [call.id]: { ...current[call.id], problem: undefined },
+              }))}>Försök igen</button>}
+            {draft.problem === 'conflict' && <button type="button" className="proposal-action" disabled={draftLocked}
+              onClick={() => setReloadId(call.id)}>Läs in sparad version</button>}
+            <ProposalDraftEditor key={`${call.id}:${draft.loadRevision}`} ref={draftEditor}
+              initialContent={draft.content} locked={draftLocked}
+              onReady={plainText => setDrafts(current => {
+                const existing = current[call.id];
+                if (!existing || existing.loadRevision !== draft.loadRevision || existing.plainText === plainText) return current;
+                return { ...current, [call.id]: { ...existing, plainText } };
+              })}
+              onChange={(content, plainText) => setDrafts(current => {
+                const existing = current[call.id];
+                if (!existing || existing.loadRevision !== draft.loadRevision) return current;
+                return { ...current, [call.id]: { ...existing, content, plainText } };
+              })} />
+          </section>
+          <section className="proposal-document" hidden={pane !== 'notes'} aria-label="Arbetsanteckningar">
+            {draft.notes ? <>
+              <div className="proposal-document-bar">
+                <a className="proposal-action" href={`/api/proposal-drafts/${call.id}/notes`}>Hämta arbetsanteckningar .txt</a>
+              </div>
+              <ProposalText text={draft.notes} />
+            </> : <p>Anteckningarna visas här när assistenten har arbetat med förslaget.</p>}
+          </section>
+        </>}
+      </section>}
+      {!showWorkspace && view !== 'library' && <section className="proposal-list">
+        <div className="proposal-document-bar">
+          <h3>Alla förslag</h3>
+          <button type="button" className="proposal-action" onClick={onOpenInbox}>Välj utlysning i inkorgen</button>
+        </div>
+        {listError && <p role="alert">Sparade förslag kunde inte hämtas.</p>}
+        {!listError && saved.length === 0 && <p>Inga förslag sparade ännu.</p>}
         {saved.length > 0 && <ul className="source-list">
           {saved.map(item => (
             <li key={item.opportunityId}>
               <div><strong>{item.title}</strong><span>{item.sourceName} · {new Date(item.updatedAt)
                 .toLocaleString('sv-SE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm' })}</span></div>
-              <div>
-                <button type="button" className="refresh-button" onClick={() => onSelect(item.opportunityId)}>Fortsätt</button>{' '}
-                <button type="button" className="refresh-button" aria-label={`Ta bort utkast för ${item.title}`}
+              <div className="proposal-list-actions">
+                <button type="button" className="proposal-action" onClick={() => {
+                  onSelect(item.opportunityId);
+                  setView('workspace');
+                  setPane('chat');
+                }}>Öppna</button>
+                <button type="button" className="proposal-action" aria-label={`Ta bort förslaget för ${item.title}`}
                   disabled={savingId !== null || removing !== null} onClick={() => void remove(item)}>
                   {removing === item.opportunityId ? 'Tar bort…' : 'Ta bort'}
                 </button>
@@ -217,57 +354,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
           ))}
         </ul>}
         {removeMessage && <p role="status">{removeMessage}</p>}
-      </section>
-      {selectedId === null && (
-        <p>
-          <button type="button" className="refresh-button" onClick={onOpenInbox}>Välj utlysning i inkorgen</button>
-        </p>
-      )}
-      {call && (<>
-        <section className="notice proposal-draft">
-          <h3>{call.title}</h3>
-          {(call.description || draft?.description) && <p className="details-description">{call.description || draft?.description}</p>}
-          <h4><label htmlFor="proposal-draft">Övningsutkast</label></h4>
-          {loadError === call.id && <p role="alert">Den sparade versionen kunde inte hämtas.</p>}
-          {!draft && loadError !== call.id && <p role="status">Hämtar utkast…</p>}
-          {draft && <>
-            <textarea id="proposal-draft" value={draft.content} rows={8} maxLength={100000}
-              disabled={removing === call.id || reloadId === call.id} onChange={event => {
-                const content = event.target.value;
-                setDrafts(current => ({ ...current, [call.id]: { ...current[call.id], content } }));
-              }} />
-            <p role="status">{draft.problem === 'conflict'
-              ? 'En nyare version finns sparad. Hämta ditt utkast innan du läser in den sparade versionen.'
-              : draft.problem === 'error' ? 'Autosparningen misslyckades.'
-              : savingId === call.id ? 'Sparar…'
-              : needsSave(draft)
-                ? 'Väntar på autosparning…'
-                : draft.version > 0 ? 'Alla ändringar sparade.' : 'Utkastet sparas automatiskt när du börjar skriva.'}</p>
-            <button type="button" className="refresh-button" disabled={!draft.content.trim()} onClick={download}>
-              Hämta övningsutkast
-            </button>{' '}
-            {draft.problem === 'error' && (
-              <button type="button" className="refresh-button" onClick={() =>
-                setDrafts(current => ({ ...current, [call.id]: { ...current[call.id], problem: undefined } }))}>
-                Försök igen
-              </button>
-            )}
-            {draft.problem === 'conflict' && (
-              <button type="button" className="refresh-button" disabled={reloadId === call.id}
-                onClick={() => setReloadId(call.id)}>Läs in sparad version</button>
-            )}
-          </>}
-        </section>
-        {draft && <ProposalAssistant key={call.id} callId={call.id} draft={draft.content}
-          onInsert={suggestion => setDrafts(current => ({
-            ...current,
-            [call.id]: {
-              ...current[call.id],
-              content: [current[call.id].content, suggestion].filter(Boolean).join('\n\n'),
-            },
-          }))} />}
-      </>)}
-      </div>
+      </section>}
     </main>
   );
 }
