@@ -84,6 +84,10 @@ const server = createServer(async (req, res) => {
     }
   }
 
+  // A streaming chat request can stay open for many minutes (a full draft
+  // rewrite). Pipe the response through chunk by chunk so bytes keep flowing
+  // and no proxy in the middle drops an idle connection.
+  const wantsStream = req.url.startsWith('/v1/chat/completions') && /"stream"\s*:\s*true/.test(body)
   try {
     const response = await fetch(upstream, {
       method: req.method === 'GET' ? 'GET' : 'POST',
@@ -92,15 +96,26 @@ const server = createServer(async (req, res) => {
         ...(upstreamAuth ? { authorization: upstreamAuth } : {}),
       },
       body: req.method === 'GET' ? undefined : body,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: wantsStream ? undefined : AbortSignal.timeout(timeoutMs),
     })
+    console.log(`${new Date().toISOString()} ${req.url} -> ${response.status}${wantsStream ? ' (stream)' : ''}`)
+    if (wantsStream && response.body) {
+      res.writeHead(response.status, {
+        'content-type': response.headers.get('content-type') || 'text/event-stream',
+        'cache-control': 'no-cache',
+        'x-accel-buffering': 'no',
+      })
+      for await (const chunk of response.body) res.write(chunk)
+      res.end()
+      return
+    }
     const text = await response.text()
     res.writeHead(response.status, { 'content-type': response.headers.get('content-type') || 'application/json' })
     res.end(text)
-    console.log(`${new Date().toISOString()} ${req.url} -> ${response.status}`)
   } catch (err) {
     console.error(`${new Date().toISOString()} ${req.url} -> relay error: ${err.message}`)
     if (!res.headersSent) send(502, { error: `Relay could not reach the model server: ${err.message}` })
+    else res.end()
   }
 })
 

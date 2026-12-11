@@ -267,22 +267,49 @@ public sealed class ProposalAssistantController(
                     message.Content = JsonContent.Create(new
                     {
                         model = configuration["ProposalAi:Model"] ?? "3DI-current",
-                        stream = false,
+                        // Stream from the model: a full-draft rewrite can take many
+                        // minutes, and proxies drop connections that carry no bytes
+                        // for ~100 s. Streaming keeps tokens flowing end to end.
+                        stream = true,
                         max_tokens = configuration.GetValue<int?>("ProposalAi:MaxTokens") ?? 16384,
                         messages = history
                     });
-                    using var response = await client.SendAsync(message, budget.Token);
+                    using var response = await client.SendAsync(message,
+                        HttpCompletionOption.ResponseHeadersRead, budget.Token);
                     if (!response.IsSuccessStatusCode)
                         return (text.Length > 0 ? text.ToString().Trim() : null, false);
-                    var result = await response.Content.ReadFromJsonAsync<Completion>(cancellationToken: budget.Token);
-                    var choice = result?.Choices?.FirstOrDefault();
-                    var content = choice?.Message?.Content;
-                    if (!string.IsNullOrEmpty(content)) text.Append(content);
-                    if (choice?.FinishReason != "length")
+                    await using var body = await response.Content.ReadAsStreamAsync(budget.Token);
+                    using var reader = new StreamReader(body);
+                    string? line;
+                    var partContent = new StringBuilder();
+                    var finishReason = (string?)null;
+                    while ((line = await reader.ReadLineAsync()) is not null)
+                    {
+                        if (!line.StartsWith("data: ")) continue;
+                        var payload = line["data: ".Length..];
+                        if (payload == "[DONE]") break;
+                        Chunk? chunk;
+                        try { chunk = JsonSerializer.Deserialize<Chunk>(payload); }
+                        catch (JsonException) { continue; }
+                        var choice = chunk?.Choices?.FirstOrDefault();
+                        var content = choice?.Delta?.Content;
+                        if (!string.IsNullOrEmpty(content))
+                        {
+                            text.Append(content);
+                            partContent.Append(content);
+                        }
+                        if (choice?.FinishReason is { } reason)
+                        {
+                            finishReason = reason;
+                            break;
+                        }
+                    }
+                    var partText = partContent.Length > 0 ? partContent.ToString() : null;
+                    if (finishReason != "length")
                         return (string.IsNullOrWhiteSpace(text.ToString()) ? null : text.ToString().Trim(), false);
-                    if (string.IsNullOrEmpty(content))
+                    if (string.IsNullOrEmpty(partText))
                         return (text.Length > 0 ? text.ToString().Trim() : null, true);
-                    history.Add(new("assistant", content));
+                    history.Add(new("assistant", partText));
                     history.Add(new("user", "Fortsätt exakt där svaret avbröts. Upprepa inte redan skriven text och börja inte om en halv mening."));
                 }
                 return (text.ToString().Trim(), true);
@@ -371,7 +398,7 @@ public sealed class ProposalAssistantController(
     public sealed record AttachmentSource(string Name, string Text, bool Truncated);
     private sealed record ChatMessage(string Role, string Content);
     private sealed record WorkspaceContext(Guid NotesVersion, string WorkingNotes, string? LastTurn);
-    private sealed record Completion(Choice[]? Choices);
-    private sealed record Choice(Reply? Message, [property: JsonPropertyName("finish_reason")] string? FinishReason = null);
-    private sealed record Reply(string? Content);
+    private sealed record Chunk(ChunkChoice[]? Choices);
+    private sealed record ChunkChoice(ChunkDelta? Delta, [property: JsonPropertyName("finish_reason")] string? FinishReason = null);
+    private sealed record ChunkDelta(string? Content);
 }
