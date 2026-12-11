@@ -11,8 +11,9 @@ const MARGIN_PX = 48;     // ~13 mm page margin
 
 export async function draftHtmlToPdf(title: string, subtitle: string, html: string): Promise<Blob> {
   // Render off-screen at full width so tables and long lines keep their shape.
+  // Absolute (not fixed) positioning: fixed elements are viewport-sized and clip long drafts.
   const frame = document.createElement('div');
-  frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${A4_WIDTH_PX - MARGIN_PX * 2}px;` +
+  frame.style.cssText = `position:absolute;left:-10000px;top:0;width:${A4_WIDTH_PX - MARGIN_PX * 2}px;` +
     'background:#fff;color:#111;font:16px/1.6 "Segoe UI",Arial,sans-serif;padding:0;';
   frame.innerHTML =
     `<h1 style="font-size:22px;margin:0 0 4px;">ÖVNINGSUTKAST – EJ FÖR INSÄNDNING</h1>` +
@@ -26,6 +27,7 @@ export async function draftHtmlToPdf(title: string, subtitle: string, html: stri
       backgroundColor: '#ffffff',
       scale: 2,
       windowWidth: A4_WIDTH_PX,
+      windowHeight: Math.max(1, frame.scrollHeight),
       useCORS: true,
     });
 
