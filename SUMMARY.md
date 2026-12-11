@@ -38,7 +38,8 @@ FundingRadar is working end to end: it imports EU and Swedish funding calls, sco
 ## Going forward
 
 - [x] **Production connectivity:** done via `relay/` — see the relay bullet under What is built. Caveat: the desktop relay and quick tunnel are fragile; a stable URL (Tailscale Funnel or a named tunnel) is still worth setting up.
-- [ ] **Update Coolify env vars, then redeploy** the pending commits (`79804ed`, `98bf340`): set `PROPOSAL_AI_BASE_URL` and `PROPOSAL_EMBEDDINGS_BASE_URL` to `https://theta-storage-logo-yellow.trycloudflare.com/v1`, and add `JOHNBOT_API_KEY` (a secret only 3DI and JohnBot know; rotate/remove it to revoke). Then verify the reworked workspace end to end: live AI chat, document reading (**Lästa källor**), the stray-Chinese-character issue and a real ~80-page document.
+- [x] **Coolify env vars updated and redeployed** (11 Dec 2026): `79804ed` and `98bf340` are live; `/api/johnbot/opportunities` returns 200 with the key and 401 without or with a wrong one.
+- [ ] **Verify the reworked workspace end to end in a browser:** live AI chat, document reading (**Lästa källor**), the stray-Chinese-character issue and a real ~80-page document. Mocked/simulated tests passed, but not against the real model on the deployed site.
 - [x] **JohnBot API access path:** done in `98bf340` — read-only `/api/johnbot` endpoints for opportunities, Company Library entries/attachments and proposal drafts, dedicated bearer key (`JOHNBOT_API_KEY`, empty disables it), 60 req/min rate limit. Documented in `SOURCES.md`.
 - [ ] **Enable Tailscale Funnel** on the tailnet (admin console) to replace the ephemeral quick tunnel with `https://dovin.tail5570c0.ts.net`.
 - [ ] Run the rehearsal cases with the Creative Europe MEDIA reference call through the assistant, and test retrieval/drafting with an approved company profile and redacted prior proposals.
