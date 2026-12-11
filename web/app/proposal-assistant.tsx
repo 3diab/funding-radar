@@ -108,7 +108,9 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
   async function send(text: string) {
     const question = text.trim();
     if (!question) return;
-    onChange(current => ({ ...current, message: question }));
+    // Clear the input right away: the question is already echoed above the
+    // "Arbetar med förslaget…" status, so the composer should stay empty.
+    onChange(current => ({ ...current, message: '', useDraft: false }));
     await run({ kind: 'reply', label: question }, async signal => {
       const currentDraft = useDraft ? readDraft() : '';
       const response = await fetch(`/api/proposal-drafts/${callId}/assistant`, {
@@ -124,7 +126,6 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
       const result = await readResult<ChatReply>(response, 'AI-assistenten kunde inte svara.');
       if (!signal.aborted) {
         onReply(result);
-        onChange(current => ({ ...current, message: '', useDraft: false }));
       }
     });
   }
@@ -240,7 +241,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
           </ul>}
           <textarea ref={input} rows={1} maxLength={4000} value={message} readOnly={!!working || draftLocked}
             aria-label="Meddelande till AI-assistenten"
-            placeholder={turns.length ? 'Fortsätt samtalet…' : 'Skriv till AI-assistenten…'}
+            placeholder={working ? 'Arbetar med förslaget…' : turns.length ? 'Fortsätt samtalet…' : 'Skriv till AI-assistenten…'}
             onChange={event => {
               const value = event.target.value;
               onChange(current => ({ ...current, message: value }));
