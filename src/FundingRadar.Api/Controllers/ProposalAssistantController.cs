@@ -206,11 +206,52 @@ public sealed class ProposalAssistantController(
         var userMessage = "Källmaterial:\n" + sourceJson + "\n\nAnvändarens fråga:\n" + question;
         messages.Add(new("user", userMessage));
 
+        // A full-draft rewrite can take minutes. Stream the reply as server-sent
+        // events with heartbeats so proxies (Cloudflare cuts idle requests at
+        // ~100 s) keep the connection open while the model writes.
+        Response.Headers.ContentType = "text/event-stream";
+        Response.Headers["X-Accel-Buffering"] = "no";
+        var writeGate = new SemaphoreSlim(1, 1);
+        using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(token);
+        async Task SendEventAsync(string name, object payload)
+        {
+            await writeGate.WaitAsync();
+            try
+            {
+                await Response.Body.WriteAsync(System.Text.Encoding.UTF8.GetBytes($"event: {name}\ndata: {JsonSerializer.Serialize(payload, ContextJson)}\n\n"));
+                await Response.Body.FlushAsync();
+            }
+            catch { /* the client may already be gone */ }
+            finally
+            {
+                writeGate.Release();
+                heartbeat.Cancel();
+            }
+        }
+        var beats = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(15), heartbeat.Token);
+                    await writeGate.WaitAsync(heartbeat.Token);
+                    try
+                    {
+                        await Response.Body.WriteAsync(System.Text.Encoding.UTF8.GetBytes(": ping\n\n"));
+                        await Response.Body.FlushAsync();
+                    }
+                    finally { writeGate.Release(); }
+                }
+            }
+            catch { /* the heartbeat stops with the request */ }
+        });
+
         try
         {
             using var client = clients.CreateClient("ProposalAi");
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-            budget.CancelAfter(TimeSpan.FromMinutes(3));
+            budget.CancelAfter(TimeSpan.FromMinutes(8));
 
             // Reasoning models can spend the whole token budget before writing the
             // answer. When generation hits the limit, continue automatically from
@@ -254,9 +295,13 @@ public sealed class ProposalAssistantController(
                 if (ProposalReplyPolicy.Check(suggestion, question, sourceJson) is { } issue)
                 {
                     logger.LogWarning("Proposal {ProposalId}: model reply rejected ({Issue}).", id, issue);
-                    if (attempt > 0) return StatusCode(502, new { message = issue == "unexpected-script"
-                        ? "AI-modellen svarade med oväntade tecken. Försök igen."
-                        : "AI-modellen bad om utlysningsunderlag trots att den ska använda det som finns sparat. Försök igen." });
+                    if (attempt > 0)
+                    {
+                        await SendEventAsync("error", new { message = issue == "unexpected-script"
+                            ? "AI-modellen svarade med oväntade tecken. Försök igen."
+                            : "AI-modellen bad om utlysningsunderlag trots att den ska använda det som finns sparat. Försök igen." });
+                        return new EmptyResult();
+                    }
                     messages[^1] = new("user", userMessage + (issue == "unexpected-script"
                         ? "\nSvara med tecknen som hör till det valda språket i både svar och anteckningar. Kopiera källnamn exakt."
                         : "\nAnvänd det befintliga källunderlaget och besvara frågan direkt. Begär inga utlysningsdokument, länkar eller datum."));
@@ -283,19 +328,25 @@ public sealed class ProposalAssistantController(
                         WHERE "OpportunityId" = {id} AND "NotesVersion" = {workspace.NotesVersion};
                         """, token);
                 if (stored == 0)
-                    return Conflict(new { message = "Förslaget ändrades medan assistenten arbetade. Ladda om sidan och försök igen." });
-                return Ok(new { suggestion = work.Answer, turn, notes = work.Notes,
+                {
+                    await SendEventAsync("error", new { message = "Förslaget ändrades medan assistenten arbetade. Ladda om sidan och försök igen." });
+                    return new EmptyResult();
+                }
+                await SendEventAsync("result", new { suggestion = work.Answer, turn, notes = work.Notes,
                     createdVersion = workspace is null ? (int?)1 : null });
+                return new EmptyResult();
             }
         }
         catch (HttpRequestException) { }
         catch (JsonException) { }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return StatusCode(504, new { message = "AI-modellen hann inte svara. Försök igen med en kortare uppgift." });
+            await SendEventAsync("error", new { message = "AI-modellen hann inte svara. Försök igen med en kortare uppgift." });
+            return new EmptyResult();
         }
 
-        return StatusCode(502, new { message = "AI-modellen gav inget användbart svar. Försök igen." });
+        await SendEventAsync("error", new { message = "AI-modellen gav inget användbart svar. Försök igen." });
+        return new EmptyResult();
     }
 
     private static string? Excerpt(string? text, int length) =>

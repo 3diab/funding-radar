@@ -45,6 +45,47 @@ async function readResult<T>(response: Response, fallback: string): Promise<T> {
   return result;
 }
 
+// The assistant streams its reply as server-sent events: the connection stays
+// alive with heartbeats while the model works, then delivers one "result" or
+// "error" event. Early validation failures still answer with plain JSON.
+async function readAssistantReply(response: Response, fallback: string): Promise<ChatReply> {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.includes('text/event-stream')) {
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) throw new Error(result?.message || fallback);
+    return result as ChatReply;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error(fallback);
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let failure = '';
+  let reply: ChatReply | null = null;
+  const consume = (block: string) => {
+    const name = /^event: (.*)$/m.exec(block)?.[1]?.trim();
+    const data = /^data: ([\s\S]*)$/m.exec(block)?.[1];
+    if (!name || !data) return;
+    const payload = JSON.parse(data) as { message?: string } & ChatReply;
+    if (name === 'result') reply = payload;
+    else if (name === 'error') failure = payload.message || fallback;
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let split = buffer.indexOf('\n\n');
+    while (split >= 0) {
+      const block = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      if (!block.startsWith(':')) consume(block);
+      split = buffer.indexOf('\n\n');
+    }
+  }
+  if (reply) return reply;
+  if (failure) throw new Error(failure);
+  throw new Error(fallback);
+}
+
 export function ProposalAssistant({ active, callId, draft, draftLocked, readDraft, turns, chat, onChange, onReply, undoDraft, onInsert }: {
   active: boolean;
   callId: number;
@@ -125,7 +166,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
         }),
         signal,
       });
-      const result = await readResult<ChatReply>(response, 'AI-assistenten kunde inte svara.');
+      const result = await readAssistantReply(response, 'AI-assistenten kunde inte svara.');
       if (!signal.aborted) {
         onReply(result);
       }

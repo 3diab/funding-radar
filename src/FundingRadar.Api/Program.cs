@@ -31,7 +31,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<SourceCatalog>();
 builder.Services.AddSingleton<WebsiteSourceImporter>();
 builder.Services.AddHttpClient<VinnovaRequirements>(client => client.Timeout = TimeSpan.FromSeconds(10));
-builder.Services.AddHttpClient("ProposalAi", client => client.Timeout = TimeSpan.FromMinutes(3))
+builder.Services.AddHttpClient("ProposalAi", client => client.Timeout = TimeSpan.FromMinutes(8))
     .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient("ProposalEmbeddings", client => client.Timeout = TimeSpan.FromSeconds(90))
     .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false });
