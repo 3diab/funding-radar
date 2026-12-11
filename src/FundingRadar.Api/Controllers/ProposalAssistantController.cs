@@ -207,22 +207,45 @@ public sealed class ProposalAssistantController(
             using var client = clients.CreateClient("ProposalAi");
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
             budget.CancelAfter(TimeSpan.FromMinutes(3));
+
+            // Reasoning models can spend the whole token budget before writing the
+            // answer. When generation hits the limit, continue automatically from
+            // the partial reply instead of showing the user a cut-off answer.
+            async Task<(string? Suggestion, bool HitLimit)> CompleteAsync(List<ChatMessage> conversation)
+            {
+                var text = new StringBuilder();
+                var history = conversation.ToList();
+                for (var part = 0; part < 4; part++)
+                {
+                    using var message = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                    message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+                    message.Content = JsonContent.Create(new
+                    {
+                        model = configuration["ProposalAi:Model"] ?? "3DI-current",
+                        stream = false,
+                        max_tokens = configuration.GetValue<int?>("ProposalAi:MaxTokens") ?? 8192,
+                        messages = history
+                    });
+                    using var response = await client.SendAsync(message, budget.Token);
+                    if (!response.IsSuccessStatusCode)
+                        return (text.Length > 0 ? text.ToString().Trim() : null, false);
+                    var result = await response.Content.ReadFromJsonAsync<Completion>(cancellationToken: budget.Token);
+                    var choice = result?.Choices?.FirstOrDefault();
+                    var content = choice?.Message?.Content;
+                    if (!string.IsNullOrEmpty(content)) text.Append(content);
+                    if (choice?.FinishReason != "length")
+                        return (string.IsNullOrWhiteSpace(text.ToString()) ? null : text.ToString().Trim(), false);
+                    if (string.IsNullOrEmpty(content))
+                        return (text.Length > 0 ? text.ToString().Trim() : null, true);
+                    history.Add(new("assistant", content));
+                    history.Add(new("user", "Fortsätt exakt där svaret avbröts. Upprepa inte redan skriven text och börja inte om en halv mening."));
+                }
+                return (text.ToString().Trim(), true);
+            }
+
             for (var attempt = 0; attempt < 2; attempt++)
             {
-                using var message = new HttpRequestMessage(HttpMethod.Post, endpoint);
-                message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-                message.Content = JsonContent.Create(new
-                {
-                    model = configuration["ProposalAi:Model"] ?? "3DI-current",
-                    stream = false,
-                    max_tokens = configuration.GetValue<int?>("ProposalAi:MaxTokens") ?? 8192,
-                    messages
-                });
-                using var response = await client.SendAsync(message, budget.Token);
-                if (!response.IsSuccessStatusCode) break;
-                var result = await response.Content.ReadFromJsonAsync<Completion>(cancellationToken: budget.Token);
-                var choice = result?.Choices?.FirstOrDefault();
-                var suggestion = choice?.Message?.Content?.Trim();
+                var (suggestion, hitLimit) = await CompleteAsync(messages);
                 if (string.IsNullOrWhiteSpace(suggestion)) break;
                 if (ProposalReplyPolicy.Check(suggestion, question, sourceJson) is { } issue)
                 {
@@ -242,7 +265,7 @@ public sealed class ProposalAssistantController(
                 var turn = new
                 {
                     question, answer = work.Answer, draftText = work.DraftText,
-                    truncated = choice?.FinishReason == "length",
+                    truncated = hitLimit,
                     sources = callDocuments.Length == 0 ? null : callDocuments.Select(document =>
                         new { url = document.Url, error = document.Error }).ToArray()
                 };
