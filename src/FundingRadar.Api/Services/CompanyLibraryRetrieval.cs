@@ -24,7 +24,7 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
     internal async Task<List<Evidence>> FindAsync(string query, CancellationToken token)
     {
         var settings = embeddings.GetSettings();
-        if (settings is null) return await RecentAsync(token);
+        if (settings is null) return await WithTitleMatchesAsync(query, await RecentAsync(token), token);
         var queryVectors = await embeddings.EmbedAsync(settings, [query], token);
         if (queryVectors is not null)
         {
@@ -36,7 +36,8 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
                 // minutes through a slow endpoint and would push the reply past the proxy timeout.
                 // A background worker fills the index; until then the recent-entry fallback is used.
                 if (await IndexReadyAsync(indexKey, token))
-                    return await RankAsync(indexKey, JsonSerializer.Serialize(vector), token);
+                    return await WithTitleMatchesAsync(query,
+                        await RankAsync(indexKey, JsonSerializer.Serialize(vector), token), token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -46,7 +47,44 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
         }
 
         logger.LogWarning("Proposal embeddings unavailable. Using recent approved company library entries.");
-        return await RecentAsync(token);
+        return await WithTitleMatchesAsync(query, await RecentAsync(token), token);
+    }
+
+    /// <summary>
+    /// Similarity ranking is driven by the call description, so an entry the user
+    /// explicitly asks about can fall outside the top-K or below the threshold and
+    /// the assistant then claims it does not exist. Any approved entry whose title
+    /// or attachment name is mentioned in the query is therefore always included
+    /// first, with its stored text as fallback when the vector index is empty.
+    /// </summary>
+    private async Task<List<Evidence>> WithTitleMatchesAsync(string query, List<Evidence> evidence, CancellationToken token)
+    {
+        var entries = await db.CompanyLibraryEntries.AsNoTracking().Where(item => item.Approved)
+            .Select(item => new { item.Id, item.Kind, item.Title, item.SourceUrl, item.Content }).ToListAsync(token);
+        var fileNames = await db.CompanyLibraryFiles.AsNoTracking()
+            .Select(item => new { item.EntryId, item.Name }).ToListAsync(token);
+
+        var matches = new List<Evidence>();
+        foreach (var entry in entries)
+        {
+            if (matches.Count >= 4) break;
+            var mentioned = (entry.Title.Length > 2 && query.Contains(entry.Title, StringComparison.OrdinalIgnoreCase)) ||
+                fileNames.Any(file => file.EntryId == entry.Id &&
+                    query.Contains(file.Name, StringComparison.OrdinalIgnoreCase));
+            if (!mentioned) continue;
+
+            var content = string.IsNullOrWhiteSpace(entry.Content)
+                ? await AttachmentTextAsync(entry.Id, token)
+                : entry.Content;
+            if (string.IsNullOrWhiteSpace(content)) continue;
+            matches.Add(new Evidence(entry.Kind, entry.Title, entry.SourceUrl,
+                content.Length > ChunkLength ? content[..ChunkLength] + " [utdrag]" : content,
+                "/api/company-library/" + entry.Id.ToString(CultureInfo.InvariantCulture)));
+        }
+        if (matches.Count == 0) return evidence;
+
+        return matches.Concat(evidence.Where(item => !matches.Any(match => match.Source == item.Source)))
+            .Take(12).ToList();
     }
 
     /// <summary>

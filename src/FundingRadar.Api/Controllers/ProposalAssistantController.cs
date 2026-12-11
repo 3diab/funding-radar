@@ -140,7 +140,7 @@ public sealed class ProposalAssistantController(
         var companyTask = library.FindAsync(retrievalQuery, token);
         await Task.WhenAll(documentTask, companyTask);
         var callDocuments = await documentTask;
-        var companyMaterial = (await companyTask).Take(4).ToList();
+        var companyMaterial = (await companyTask).Take(6).ToList();
         var context = new
         {
             call.Title, call.SourceName,
