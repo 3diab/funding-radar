@@ -317,10 +317,29 @@ public sealed class ProposalAssistantController(
                 return (text.ToString().Trim(), true);
             }
 
-            for (var attempt = 0; attempt < 2; attempt++)
+            for (var attempt = 0; attempt < 3; attempt++)
             {
-                var (suggestion, hitLimit) = await CompleteAsync(messages);
-                if (string.IsNullOrWhiteSpace(suggestion)) break;
+                string? suggestion;
+                bool hitLimit;
+                try
+                {
+                    (suggestion, hitLimit) = await CompleteAsync(messages);
+                }
+                catch (HttpRequestException requestError)
+                {
+                    // Transient network/relay failures should not kill the turn.
+                    logger.LogWarning(requestError, "Proposal {ProposalId}: model request failed (attempt {Attempt} of 3).", id, attempt + 1);
+                    if (attempt == 2) throw;
+                    messages[^1] = new("user", userMessage + "\nSvara nu på frågan.");
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(suggestion))
+                {
+                    logger.LogWarning("Proposal {ProposalId}: model returned no text (attempt {Attempt} of 3).", id, attempt + 1);
+                    if (attempt == 2) break;
+                    messages[^1] = new("user", userMessage + "\nSvara nu på frågan med svensk text.");
+                    continue;
+                }
                 // The model sometimes leaks East Asian tokens into Swedish text
                 // during long generations. Clean those out instead of throwing
                 // away a minutes-long answer; a genuinely Chinese reply (lots of
@@ -334,7 +353,7 @@ public sealed class ProposalAssistantController(
                 if (ProposalReplyPolicy.Check(suggestion, question, sourceJson) is { } issue)
                 {
                     logger.LogWarning("Proposal {ProposalId}: model reply rejected ({Issue}).", id, issue);
-                    if (attempt > 0)
+                    if (attempt >= 1)
                     {
                         await SendEventAsync("error", new { message = issue == "unexpected-script"
                             ? "AI-modellen svarade med oväntade tecken. Försök igen."
@@ -349,7 +368,9 @@ public sealed class ProposalAssistantController(
 
                 var now = DateTime.UtcNow;
                 var work = ProposalWorkingNotes.Update(workspace?.WorkingNotes, question, suggestion, now);
-                if (string.IsNullOrWhiteSpace(work.Answer)) break;
+                // Guard against a reply that only contains markers: show the raw
+                // answer rather than losing the whole turn.
+                if (string.IsNullOrWhiteSpace(work.Answer)) work = work with { Answer = suggestion };
                 var turn = new
                 {
                     question, answer = work.Answer, draftText = work.DraftText,
@@ -376,8 +397,14 @@ public sealed class ProposalAssistantController(
                 return new EmptyResult();
             }
         }
-        catch (HttpRequestException) { }
-        catch (JsonException) { }
+        catch (HttpRequestException requestError)
+        {
+            logger.LogError(requestError, "Proposal {ProposalId}: assistant request failed after all attempts.", id);
+        }
+        catch (JsonException jsonError)
+        {
+            logger.LogError(jsonError, "Proposal {ProposalId}: assistant hit malformed JSON.", id);
+        }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             await SendEventAsync("error", new { message = "AI-modellen hann inte svara. Försök igen med en kortare uppgift." });
