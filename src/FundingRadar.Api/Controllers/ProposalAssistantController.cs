@@ -215,7 +215,7 @@ public sealed class ProposalAssistantController(
                 {
                     model = configuration["ProposalAi:Model"] ?? "3DI-current",
                     stream = false,
-                    max_tokens = 2500,
+                    max_tokens = configuration.GetValue<int?>("ProposalAi:MaxTokens") ?? 8192,
                     messages
                 });
                 using var response = await client.SendAsync(message, budget.Token);
