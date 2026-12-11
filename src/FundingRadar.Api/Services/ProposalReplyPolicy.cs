@@ -30,9 +30,10 @@ internal static class ProposalReplyPolicy
 
     /// <summary>
     /// Removes stray East Asian character runs that the model leaks into Swedish
-    /// text during long generations (a known Qwen token-leak). Runs that match
-    /// the question or sources are legitimate quotations and are kept.
-    /// Returns the cleaned text plus how much was removed.
+    /// text during long generations (a known Qwen token-leak). Leaked runs are
+    /// often short (1-3 characters), so every run is removed unless it appears
+    /// in the question or sources, in which case it is a legitimate quotation
+    /// and kept. Returns the cleaned text plus how much was removed.
     /// </summary>
     internal static (string Answer, int Runs, int Chars) Repair(string answer, string question, string sources)
     {
@@ -41,8 +42,7 @@ internal static class ProposalReplyPolicy
         var cleaned = Han.Replace(answer, match =>
         {
             var value = match.Value;
-            if (value.Length < 4 ||
-                question.Contains(value, StringComparison.Ordinal) ||
+            if (question.Contains(value, StringComparison.Ordinal) ||
                 sources.Contains(value, StringComparison.Ordinal)) return value;
             runs++;
             chars += value.Length;
