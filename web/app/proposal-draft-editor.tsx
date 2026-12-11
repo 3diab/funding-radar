@@ -10,6 +10,7 @@ import { copyProposalContent } from './proposal-text';
 export interface ProposalDraftEditorHandle {
   append: (markdown: string) => boolean;
   getText: () => string;
+  getHtml: () => string;
 }
 
 interface PendingDraft {
@@ -89,6 +90,7 @@ export const ProposalDraftEditor = forwardRef<ProposalDraftEditorHandle, {
       return editor.commands.insertContentAt(editor.state.doc.content.size, blocks, { updateSelection: false });
     },
     getText: () => editor ? draftText(editor.state.doc) : '',
+    getHtml: () => editor ? getHTMLFromFragment(editor.state.doc.content, editor.state.schema) : '',
   }), [editor]);
 
   const selection = useEditorState({
