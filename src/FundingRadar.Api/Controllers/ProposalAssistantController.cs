@@ -34,6 +34,8 @@ public sealed class ProposalAssistantController(
     private const int AttachmentTextLimit = 12_000;
     private const int AttachmentFileLimit = 10 * 1024 * 1024;
     private const int UploadLimit = AttachmentFileLimit + 64 * 1024;
+    // Web defaults: the model's stream uses lowercase JSON keys.
+    private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
     private static readonly JsonSerializerOptions ContextJson = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -289,7 +291,7 @@ public sealed class ProposalAssistantController(
                         var payload = line["data: ".Length..];
                         if (payload == "[DONE]") break;
                         Chunk? chunk;
-                        try { chunk = JsonSerializer.Deserialize<Chunk>(payload); }
+                        try { chunk = JsonSerializer.Deserialize<Chunk>(payload, StreamJson); }
                         catch (JsonException) { continue; }
                         var choice = chunk?.Choices?.FirstOrDefault();
                         var content = choice?.Delta?.Content;
