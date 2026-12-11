@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CompanyLibrary } from './company-library';
 import { emptyProposalChat, ProposalAssistant, type ChatReply, type ChatTurn, type ProposalChat } from './proposal-assistant';
 import { ProposalDraftEditor, type ProposalDraftEditorHandle } from './proposal-draft-editor';
-import { draftContentLimit } from './proposal-draft-format';
+import { draftContentLimit, storeDraftHtml } from './proposal-draft-format';
 import { draftHtmlToDocx } from './proposal-draft-docx';
 import { draftHtmlToPdf } from './proposal-draft-pdf';
 import { ProposalText } from './proposal-text';
@@ -61,6 +61,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   const [removing, setRemoving] = useState<number | null>(null);
   const [removeMessage, setRemoveMessage] = useState('');
   const [exportError, setExportError] = useState('');
+  const [aiUndo, setAiUndo] = useState<{ callId: number; html: string } | null>(null);
   const [listRevision, setListRevision] = useState(0);
   const [loadError, setLoadError] = useState<number | null>(null);
   const [reloadId, setReloadId] = useState<number | null>(null);
@@ -215,6 +216,15 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   }
 
   function recordReply(call: ProposalCall, reply: ChatReply) {
+    // When the assistant rewrote the draft, replace it directly (undoable) instead of
+    // waiting for the user to press an "add to draft" button.
+    const rewrite = reply.turn.draftText;
+    if (rewrite && draftEditor.current) {
+      const previousHtml = draftEditor.current.getHtml();
+      if (draftEditor.current.setContent(rewrite)) {
+        setAiUndo({ callId: call.id, html: previousHtml });
+      }
+    }
     setDrafts(current => {
       const existing = current[call.id];
       if (!existing) return current;
@@ -312,6 +322,11 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
               ...current, [call.id]: update(current[call.id] ?? emptyProposalChat),
             }))}
             onReply={reply => recordReply(call, reply)}
+            undoDraft={aiUndo?.callId === call.id ? () => {
+              const previous = aiUndo;
+              setAiUndo(null);
+              if (previous) draftEditor.current?.setContent(storeDraftHtml(previous.html));
+            } : undefined}
             onInsert={suggestion => draftEditor.current?.append(suggestion) ?? false} />
           <section className="proposal-document" hidden={pane !== 'draft'} aria-labelledby="proposal-draft-title">
             <div className="proposal-document-bar">

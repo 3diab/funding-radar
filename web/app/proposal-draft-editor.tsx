@@ -9,6 +9,7 @@ import { copyProposalContent } from './proposal-text';
 
 export interface ProposalDraftEditorHandle {
   append: (markdown: string) => boolean;
+  setContent: (markdown: string) => boolean;
   getText: () => string;
   getHtml: () => string;
 }
@@ -88,6 +89,10 @@ export const ProposalDraftEditor = forwardRef<ProposalDraftEditorHandle, {
       const blocks = parseDraft(markdown).toJSON().content;
       if (editor.isEmpty) return editor.commands.setContent(blocks);
       return editor.commands.insertContentAt(editor.state.doc.content.size, blocks, { updateSelection: false });
+    },
+    setContent(markdown) {
+      if (!editor?.isEditable) return false;
+      return editor.commands.setContent(parseDraft(markdown).toJSON());
     },
     getText: () => editor ? draftText(editor.state.doc) : '',
     getHtml: () => editor ? getHTMLFromFragment(editor.state.doc.content, editor.state.schema) : '',

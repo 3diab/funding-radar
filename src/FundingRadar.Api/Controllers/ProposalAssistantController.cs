@@ -188,6 +188,10 @@ public sealed class ProposalAssistantController(
                 HÄNDELSE: kort sammanfattning av vad som gjordes
                 ---SVAR---
                 Om du tar fram text för själva ansökan, lägg den sist efter en egen rad med ---UTKAST---.
+                Fältet Draft innehåller utkastet som redan finns. När användaren ber om ändringar i utkastet,
+                eller när du skriver ny ansökningstext, ska ---UTKAST--- innehålla HELA det uppdaterade utkastet:
+                ändringen integrerad i det befintliga dokumentet, med oförändrade delar behållna och motsägande
+                eller överflödiga gamla delar borttagna. Skriv aldrig endast ett tillägg som hets på slutet.
                 """)
         };
         var sourceJson = JsonSerializer.Serialize(context, ContextJson);

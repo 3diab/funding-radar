@@ -27,10 +27,9 @@ export interface ChatReply {
 export interface ProposalChat {
   message: string;
   attachments: AttachmentSource[];
-  useDraft: boolean;
 }
 
-export const emptyProposalChat: ProposalChat = { message: '', attachments: [], useDraft: false };
+export const emptyProposalChat: ProposalChat = { message: '', attachments: [] };
 const draftContextLimit = 12_000;
 
 function draftExcerpt(text: string) {
@@ -46,7 +45,7 @@ async function readResult<T>(response: Response, fallback: string): Promise<T> {
   return result;
 }
 
-export function ProposalAssistant({ active, callId, draft, draftLocked, readDraft, turns, chat, onChange, onReply, onInsert }: {
+export function ProposalAssistant({ active, callId, draft, draftLocked, readDraft, turns, chat, onChange, onReply, undoDraft, onInsert }: {
   active: boolean;
   callId: number;
   draft: string;
@@ -56,9 +55,10 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
   chat: ProposalChat;
   onChange: (update: (current: ProposalChat) => ProposalChat) => void;
   onReply: (reply: ChatReply) => void;
+  undoDraft?: () => void;
   onInsert: (suggestion: string) => boolean;
 }) {
-  const { message, attachments, useDraft } = chat;
+  const { message, attachments } = chat;
   const [error, setError] = useState('');
   const [working, setWorking] = useState<{ kind: 'reply' | 'upload'; label: string } | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -110,9 +110,11 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
     if (!question) return;
     // Clear the input right away: the question is already echoed above the
     // "Arbetar med förslaget…" status, so the composer should stay empty.
-    onChange(current => ({ ...current, message: '', useDraft: false }));
+    onChange(current => ({ ...current, message: '' }));
+    // The draft always travels with the message: the assistant edits the
+    // document, it does not guess at it from an optional excerpt.
     await run({ kind: 'reply', label: question }, async signal => {
-      const currentDraft = useDraft ? readDraft() : '';
+      const currentDraft = readDraft();
       const response = await fetch(`/api/proposal-drafts/${callId}/assistant`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -191,8 +193,12 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
                 <h3>AI-assistent</h3>
                 <ProposalText text={turn.answer} actions={!turn.draftText && addToDraft(turn.answer, index)} />
                 {turn.draftText && <section className="proposal-artifact">
-                  <h4>Förslag till utkast</h4>
-                  <ProposalText text={turn.draftText} actions={addToDraft(turn.draftText, index)} />
+                  <h4>Utkastet har uppdaterats av assistenten</h4>
+                  <ProposalText text={turn.draftText} />
+                  {index === turns.length - 1 && undoDraft && <div className="proposal-text-actions">
+                    <button type="button" className="proposal-action" disabled={draftLocked}
+                      onClick={undoDraft}>Ångra AI-skrivningen</button>
+                  </div>}
                 </section>}
                 {turn.truncated && <div className="proposal-text-actions">
                   <span>Svaret nådde AI:ns längdgräns.</span>
@@ -222,7 +228,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
         {error && <p className="proposal-compose-status" role="alert">{error}</p>}
         {working?.kind === 'upload' && <p className="proposal-compose-status" role="status">Läser {working.label}…</p>}
         <form className="proposal-composer" onSubmit={submit}>
-          {(attachments.length > 0 || useDraft) && <ul className="proposal-attachments" aria-label="Bifogat underlag">
+          {(attachments.length > 0) && <ul className="proposal-attachments" aria-label="Bifogat underlag">
             {attachments.map((attachment, index) => (
               <li key={index}>
                 <span title={attachment.truncated ? 'Första 12 000 tecknen' : attachment.name}>
@@ -234,10 +240,6 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
                   }))}>×</button>
               </li>
             ))}
-            {useDraft && <li><span>{draft.length > draftContextLimit ? 'Utdrag ur utkastet' : 'Utkastet'}</span>
-              <button type="button" disabled={!!working} aria-label="Ta bort utkastet från meddelandet"
-                onClick={() => onChange(current => ({ ...current, useDraft: false }))}>×</button>
-            </li>}
           </ul>}
           <textarea ref={input} rows={1} maxLength={4000} value={message} readOnly={!!working || draftLocked}
             aria-label="Meddelande till AI-assistenten"
@@ -264,12 +266,6 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
               <div>
                 <button type="button" className="proposal-action" disabled={!!working || draftLocked || attachments.length >= 3}
                   onClick={chooseFile}>Bifoga fil <small>PDF, DOCX, DOTX, XLSX eller TXT · 10 MB per fil</small></button>
-                {draft.trim() && <button type="button" className="proposal-action" disabled={!!working || useDraft}
-                  onClick={() => {
-                    if (attachmentsMenu.current) attachmentsMenu.current.open = false;
-                    onChange(current => ({ ...current, useDraft: true }));
-                    input.current?.focus();
-                  }}>Ta med utkastet i nästa meddelande</button>}
               </div>
             </details>
             {working ? <button type="button" className="proposal-send" onClick={stop} aria-label="Avbryt" title="Avbryt">■</button>
