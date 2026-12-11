@@ -321,6 +321,16 @@ public sealed class ProposalAssistantController(
             {
                 var (suggestion, hitLimit) = await CompleteAsync(messages);
                 if (string.IsNullOrWhiteSpace(suggestion)) break;
+                // The model sometimes leaks East Asian tokens into Swedish text
+                // during long generations. Clean those out instead of throwing
+                // away a minutes-long answer; a genuinely Chinese reply (lots of
+                // Han characters) is still rejected and retried.
+                var (cleaned, removedRuns, removedChars) = ProposalReplyPolicy.Repair(suggestion, question, sourceJson);
+                if (removedRuns > 0 && removedChars <= Math.Max(64, cleaned.Length / 200))
+                {
+                    logger.LogInformation("Proposal {ProposalId}: removed {Runs} stray script runs ({Chars} characters) from the model reply.", id, removedRuns, removedChars);
+                    suggestion = cleaned;
+                }
                 if (ProposalReplyPolicy.Check(suggestion, question, sourceJson) is { } issue)
                 {
                     logger.LogWarning("Proposal {ProposalId}: model reply rejected ({Issue}).", id, issue);

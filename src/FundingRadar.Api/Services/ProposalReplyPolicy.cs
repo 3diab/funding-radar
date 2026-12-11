@@ -27,4 +27,27 @@ internal static class ProposalReplyPolicy
             !question.Contains(match.Value, StringComparison.Ordinal) && !sources.Contains(match.Value, StringComparison.Ordinal))
             ? "unexpected-script" : null;
     }
+
+    /// <summary>
+    /// Removes stray East Asian character runs that the model leaks into Swedish
+    /// text during long generations (a known Qwen token-leak). Runs that match
+    /// the question or sources are legitimate quotations and are kept.
+    /// Returns the cleaned text plus how much was removed.
+    /// </summary>
+    internal static (string Answer, int Runs, int Chars) Repair(string answer, string question, string sources)
+    {
+        var runs = 0;
+        var chars = 0;
+        var cleaned = Han.Replace(answer, match =>
+        {
+            var value = match.Value;
+            if (value.Length < 4 ||
+                question.Contains(value, StringComparison.Ordinal) ||
+                sources.Contains(value, StringComparison.Ordinal)) return value;
+            runs++;
+            chars += value.Length;
+            return "";
+        });
+        return (cleaned, runs, chars);
+    }
 }
