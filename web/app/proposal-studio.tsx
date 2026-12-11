@@ -6,6 +6,7 @@ import { emptyProposalChat, ProposalAssistant, type ChatReply, type ChatTurn, ty
 import { ProposalDraftEditor, type ProposalDraftEditorHandle } from './proposal-draft-editor';
 import { draftContentLimit } from './proposal-draft-format';
 import { draftHtmlToDocx } from './proposal-draft-docx';
+import { draftHtmlToPdf } from './proposal-draft-pdf';
 import { ProposalText } from './proposal-text';
 
 interface ProposalCall {
@@ -230,16 +231,15 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
     setListRevision(current => current + 1);
   }
 
-  function download(kind: 'docx' | 'txt' = 'docx') {
+  function download(kind: 'pdf' | 'docx' = 'pdf') {
     if (!call) return;
-    if (kind === 'txt') {
-      const text = draftEditor.current?.getText() ?? draft?.plainText ?? '';
-      const file = new Blob([`ÖVNINGSUTKAST – EJ FÖR INSÄNDNING\n${call.title}\n${call.sourceName}\n\n${text}`],
-        { type: 'text/plain;charset=utf-8' });
-      saveBlob(file, `ovningsutkast-${call.id}.txt`);
+    const html = draftEditor.current?.getHtml() ?? '';
+    if (kind === 'pdf') {
+      void draftHtmlToPdf(call.title, call.sourceName, html)
+        .then(file => saveBlob(file, `ovningsutkast-${call.id}.pdf`))
+        .catch(() => setExportError('Kunde inte skapa PDF-filen.'));
       return;
     }
-    const html = draftEditor.current?.getHtml() ?? '';
     void draftHtmlToDocx(call.title, call.sourceName, html)
       .then(file => saveBlob(file, `ovningsutkast-${call.id}.docx`))
       .catch(() => setExportError('Kunde inte skapa .docx-filen.'));
@@ -316,8 +316,8 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
           <section className="proposal-document" hidden={pane !== 'draft'} aria-labelledby="proposal-draft-title">
             <div className="proposal-document-bar">
               <h3 id="proposal-draft-title">Övningsutkast</h3>
+              {!!draft.plainText?.trim() && <button type="button" className="proposal-action" onClick={() => download('pdf')}>Hämta .pdf</button>}
               {!!draft.plainText?.trim() && <button type="button" className="proposal-action" onClick={() => download('docx')}>Hämta .docx</button>}
-              {!!draft.plainText?.trim() && <button type="button" className="proposal-action" onClick={() => download('txt')}>Hämta .txt</button>}
               {!!exportError && <p role="alert">{exportError}</p>}
             </div>
             {draftStatus && <p className="proposal-draft-status" role="status">{draftStatus}</p>}
