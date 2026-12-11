@@ -1,6 +1,6 @@
 # FundingRadar — Status Report
 
-**Last updated:** 10 December 2026 (Proposal Studio chat workspace: call context, document reading, long-document support; two commits pushed, awaiting deploy)
+**Last updated:** 11 December 2026 (relay restarted with new tunnel URL, library indexing moved to a background worker, read-only JohnBot API added; awaiting Coolify env update and redeploy)
 
 ## Summary
 
@@ -32,15 +32,16 @@ FundingRadar is working end to end: it imports EU and Swedish funding calls, sco
 - **Production URL:** `https://fundingradar.node2.3dinteractive.cloud` (web: 200 OK, `/api/opportunities`: 401 without access — verified 9 Dec 2026)
 - **Coolify:** app deployed on node2; nginx serves the static frontend and proxies `/api` to the API container.
 - **Database:** external Coolify PostgreSQL (`epgdxst46gm9nscr5vwleugm`), pgvector image, DNS 8.8.8.8/8.8.4.8 configured in `docker-compose.yaml`.
-- **Repo:** `main` branch, clean apart from local logs, fully pushed to `3diab/funding-radar`. Latest commits: `5c3244e` (call context, document reading, general file upload) and `2445d20` (long-proposal support) — **not yet deployed**, Jonat deploys via Coolify himself. Previously deployed: `cfc0234` "Rework Proposal Studio as an AI chat workspace".
+- **Repo:** `main` branch, fully pushed to `3diab/funding-radar`. Deployed through `898f8cb` (Jonat, via Coolify). Awaiting next deploy: `79804ed` (company library indexed by a background worker instead of inside the assistant request) and `98bf340` (read-only JohnBot API, `JOHNBOT_API_KEY`, `/api/johnbot/...`).
+- **Relay:** restarted 11 Dec 2026; new quick-tunnel URL `https://theta-storage-logo-yellow.trycloudflare.com` recorded in `relay/.env`. Chat and embeddings verified through the tunnel (200 with key, 401 without). Coolify `PROPOSAL_AI_BASE_URL` / `PROPOSAL_EMBEDDINGS_BASE_URL` must be updated to this URL before the AI assistant works again. Tailscale Funnel is installed on dovin but blocked: funnel is not enabled on the tailnet (admin console needed).
 
 ## Going forward
 
 - [x] **Production connectivity:** done via `relay/` — see the relay bullet under What is built. Caveat: the desktop relay and quick tunnel are fragile; a stable URL (Tailscale Funnel or a named tunnel) is still worth setting up.
-- [ ] **Deploy the two pending commits** (`5c3244e`, `2445d20`) via Coolify, then verify the reworked workspace end to end: live AI chat, document reading (**Lästa källor**), the stray-Chinese-character issue and a real ~80-page document. Mocked/simulated tests passed, but not against the real model on the deployed site.
-- [ ] **Make JohnBot the proposal assistant on the website** (see `PROPOSAL_STUDIO_PILOT.md`):
-  - **JohnBot reads Funding Radar's data:** the assistant must be able to read what is stored in Funding Radar — calls in the inbox, Company Library entries and files, and saved drafts — so drafts are built on real data. This needs an access path for JohnBot to the API (a dedicated access token added to `FundingRadar.Api`, scoped and revocable, rather than the shared password).
-  - Run the rehearsal cases with the Creative Europe MEDIA reference call through the assistant, and test retrieval/drafting with an approved company profile and redacted prior proposals.
+- [ ] **Update Coolify env vars, then redeploy** the pending commits (`79804ed`, `98bf340`): set `PROPOSAL_AI_BASE_URL` and `PROPOSAL_EMBEDDINGS_BASE_URL` to `https://theta-storage-logo-yellow.trycloudflare.com/v1`, and add `JOHNBOT_API_KEY` (a secret only 3DI and JohnBot know; rotate/remove it to revoke). Then verify the reworked workspace end to end: live AI chat, document reading (**Lästa källor**), the stray-Chinese-character issue and a real ~80-page document.
+- [x] **JohnBot API access path:** done in `98bf340` — read-only `/api/johnbot` endpoints for opportunities, Company Library entries/attachments and proposal drafts, dedicated bearer key (`JOHNBOT_API_KEY`, empty disables it), 60 req/min rate limit. Documented in `SOURCES.md`.
+- [ ] **Enable Tailscale Funnel** on the tailnet (admin console) to replace the ephemeral quick tunnel with `https://dovin.tail5570c0.ts.net`.
+- [ ] Run the rehearsal cases with the Creative Europe MEDIA reference call through the assistant, and test retrieval/drafting with an approved company profile and redacted prior proposals.
 
 ## References
 
