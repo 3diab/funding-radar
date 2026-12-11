@@ -70,6 +70,7 @@ builder.Services.AddRateLimiter(options =>
 // Bakgrundstjänst för att hitta utlysningar
 builder.Services.AddSingleton<DiscoveryWorker>();
 builder.Services.AddHostedService(services => services.GetRequiredService<DiscoveryWorker>());
+builder.Services.AddHostedService<CompanyLibraryIndexWorker>();
 builder.Services.AddHttpClient<VinnovaImporter>(client =>
 {
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");

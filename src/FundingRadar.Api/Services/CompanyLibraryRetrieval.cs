@@ -32,7 +32,10 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
             var indexKey = settings.IndexKey(vector.Length);
             try
             {
-                if (await IndexAsync(settings, indexKey, vector.Length, token))
+                // Indexing is kept off this request path: embedding whole library files can take
+                // minutes through a slow endpoint and would push the reply past the proxy timeout.
+                // A background worker fills the index; until then the recent-entry fallback is used.
+                if (await IndexReadyAsync(indexKey, token))
                     return await RankAsync(indexKey, JsonSerializer.Serialize(vector), token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -46,9 +49,38 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
         return await RecentAsync(token);
     }
 
-    private async Task<bool> IndexAsync(ProposalEmbeddings.Settings settings, string indexKey, int dimensions, CancellationToken token)
+    /// <summary>
+    /// Indexes every approved library source that is missing from the vector index.
+    /// Runs from a background worker, never inside an assistant request.
+    /// </summary>
+    internal async Task IndexMissingAsync(CancellationToken token)
     {
-        var missing = await db.Database.SqlQuery<LibrarySource>($"""
+        var settings = embeddings.GetSettings();
+        if (settings is null) return;
+
+        // The index key depends on the vector size, so probe the endpoint once per run.
+        var probe = await embeddings.EmbedAsync(settings, ["3DI indexprov"], token);
+        if (probe is null)
+        {
+            logger.LogWarning("Embeddings endpoint unreachable. Company library index was not updated.");
+            return;
+        }
+
+        try
+        {
+            await IndexAsync(settings, settings.IndexKey(probe[0].Length), probe[0].Length, token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Company library indexing failed. Will retry.");
+        }
+    }
+
+    private async Task<bool> IndexReadyAsync(string indexKey, CancellationToken token) =>
+        (await MissingSourcesAsync(indexKey, token)).Count == 0;
+
+    private async Task<List<LibrarySource>> MissingSourcesAsync(string indexKey, CancellationToken token) =>
+        await db.Database.SqlQuery<LibrarySource>($"""
             SELECT e."Id" AS "EntryId", NULL::bigint AS "FileId", e."Version", e."Title" AS "Label"
             FROM "CompanyLibraryEntries" e
             WHERE e."Approved" AND NOT EXISTS (
@@ -64,6 +96,9 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
                     AND c."IndexKey" = {indexKey})
             """).ToListAsync(token);
 
+    private async Task<bool> IndexAsync(ProposalEmbeddings.Settings settings, string indexKey, int dimensions, CancellationToken token)
+    {
+        var missing = await MissingSourcesAsync(indexKey, token);
         foreach (var source in missing)
         {
             var content = await ReadAsync(source, token);
