@@ -3,9 +3,12 @@
 // structure and maps it onto Word paragraphs, runs, lists and tables.
 import {
   AlignmentType,
+  BorderStyle,
   Document,
+  Footer,
   HeadingLevel,
   LevelFormat,
+  PageNumber,
   Packer,
   Paragraph,
   Table,
@@ -15,6 +18,21 @@ import {
   UnderlineType,
   WidthType,
 } from 'docx';
+
+// 3DI brand palette, matching the app's design tokens.
+const FJORD = '1F4E5A';
+const SIGNAL_ORANGE = 'F7931E';
+const TABLE_BORDER = 'CBD9D7';
+const STEN = '5E5B55';
+
+const TABLE_BORDERS = {
+  top: { style: BorderStyle.SINGLE, size: 4, color: TABLE_BORDER },
+  bottom: { style: BorderStyle.SINGLE, size: 4, color: TABLE_BORDER },
+  left: { style: BorderStyle.SINGLE, size: 4, color: TABLE_BORDER },
+  right: { style: BorderStyle.SINGLE, size: 4, color: TABLE_BORDER },
+  insideHorizontal: { style: BorderStyle.SINGLE, size: 4, color: TABLE_BORDER },
+  insideVertical: { style: BorderStyle.SINGLE, size: 4, color: TABLE_BORDER },
+};
 
 const MAX_TEXT_LENGTH = 2_000_000;
 
@@ -91,7 +109,11 @@ function blockToParagraphs(block: HTMLElement): Paragraph[] {
       : [new Paragraph({ style: 'Quote', children: runsFromHtml(block.innerHTML) })];
   }
   if (tag === 'pre') {
-    return [new Paragraph({ children: runsFromHtml(block.textContent ?? '') })];
+    return [new Paragraph({
+      children: (block.textContent ?? '').split('\n').flatMap((line, index) =>
+        index === 0 ? [new TextRun({ text: line, font: 'Consolas', size: 20 })]
+          : [new TextRun({ text: line, break: 1, font: 'Consolas', size: 20 })]),
+    })];
   }
   return [paragraphFromHtml(block.innerHTML)];
 }
@@ -111,10 +133,20 @@ export async function draftHtmlToDocx(title: string, subtitle: string, html: str
   const template = document.createElement('template');
   template.innerHTML = html;
   const children: (Paragraph | Table)[] = [
-    new Paragraph({ text: 'ÖVNINGSUTKAST – EJ FÖR INSÄNDNING', heading: HeadingLevel.HEADING_1 }),
-    new Paragraph({ text: title, heading: HeadingLevel.HEADING_2 }),
-    new Paragraph({ children: [new TextRun({ text: subtitle, italics: true })] }),
-    new Paragraph({ text: '' }),
+    new Paragraph({
+      children: [new TextRun({ text: 'Övningsutkast – ej för insändning', bold: true, size: 17, color: SIGNAL_ORANGE })],
+      spacing: { after: 100 },
+    }),
+    new Paragraph({
+      children: [new TextRun({ text: title, bold: true, size: 40, color: FJORD })],
+      spacing: { after: 100 },
+    }),
+    new Paragraph({
+      children: [new TextRun({ text: subtitle, italics: true, size: 22, color: STEN })],
+      spacing: { after: 60 },
+      border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: SIGNAL_ORANGE, space: 6 } },
+    }),
+    new Paragraph({ text: '', spacing: { after: 200 } }),
   ];
 
   let remaining = MAX_TEXT_LENGTH;
@@ -126,7 +158,11 @@ export async function draftHtmlToDocx(title: string, subtitle: string, html: str
         const element = child as HTMLElement;
         const tag = element.tagName.toLowerCase();
         if (tag === 'table') {
-          children.push(new Table({ rows: tableToRows(element), width: { size: 100, type: WidthType.PERCENTAGE } }));
+          children.push(new Table({
+            rows: tableToRows(element),
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            borders: TABLE_BORDERS,
+          }));
           remaining -= (element.textContent?.length ?? 0);
           return;
         }
@@ -148,20 +184,80 @@ export async function draftHtmlToDocx(title: string, subtitle: string, html: str
         levels: [{ level: 0, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.START, start: 1 }],
       }],
     },
-    sections: [{ children }],
+    sections: [{
+      properties: {
+        page: { margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } },
+      },
+      footers: {
+        default: new Footer({
+          children: [new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [
+              new TextRun({ text: 'FundingRadar · Övningsutkast – ej för insändning · ', size: 16, color: STEN }),
+              new TextRun({ size: 16, color: STEN, children: [PageNumber.CURRENT] }),
+              new TextRun({ text: ' / ', size: 16, color: STEN }),
+              new TextRun({ size: 16, color: STEN, children: [PageNumber.TOTAL_PAGES] }),
+            ],
+          })],
+        }),
+      },
+      children,
+    }],
     styles: {
       default: {
         document: {
           run: { font: 'Calibri', size: 22 },
+          paragraph: { spacing: { after: 160, line: 276 } },
         },
       },
-      paragraphStyles: [{
-        id: 'Quote',
-        name: 'Quote',
-        basedOn: 'Normal',
-        paragraph: { indent: { left: 720 } },
-        run: { italics: true },
-      }],
+      paragraphStyles: [
+        {
+          id: 'Quote',
+          name: 'Quote',
+          basedOn: 'Normal',
+          paragraph: {
+            indent: { left: 720 },
+            border: { left: { style: BorderStyle.SINGLE, size: 18, color: SIGNAL_ORANGE, space: 12 } },
+          },
+          run: { italics: true, color: STEN },
+        },
+        {
+          id: 'Heading1',
+          name: 'Heading 1',
+          basedOn: 'Normal',
+          next: 'Normal',
+          quickFormat: true,
+          run: { bold: true, size: 32, color: FJORD },
+          paragraph: { spacing: { before: 360, after: 160 }, border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: TABLE_BORDER, space: 4 } } },
+        },
+        {
+          id: 'Heading2',
+          name: 'Heading 2',
+          basedOn: 'Normal',
+          next: 'Normal',
+          quickFormat: true,
+          run: { bold: true, size: 27, color: FJORD },
+          paragraph: { spacing: { before: 300, after: 140 } },
+        },
+        {
+          id: 'Heading3',
+          name: 'Heading 3',
+          basedOn: 'Normal',
+          next: 'Normal',
+          quickFormat: true,
+          run: { bold: true, size: 24, color: FJORD },
+          paragraph: { spacing: { before: 240, after: 120 } },
+        },
+        {
+          id: 'Heading4',
+          name: 'Heading 4',
+          basedOn: 'Normal',
+          next: 'Normal',
+          quickFormat: true,
+          run: { bold: true, size: 22, color: STEN },
+          paragraph: { spacing: { before: 200, after: 100 } },
+        },
+      ],
     },
   });
   return Packer.toBlob(wordDocument);
