@@ -107,7 +107,9 @@ public sealed class ProposalCallDocuments(IHttpClientFactory clients, IMemoryCac
                     _ => ""
                 };
                 if (string.IsNullOrWhiteSpace(text))
-                    return new(url.AbsoluteUri, null, "Källan innehåller ingen läsbar text. Skannade PDF-filer behöver ett textlager.");
+                    return new(url.AbsoluteUri, null, media is "text/html" or "application/xhtml+xml"
+                        ? "Sidan kunde inte läsas automatiskt (webbsidor som renderas med JavaScript i webbläsaren ger ingen text att läsa)."
+                        : "Källan innehåller ingen läsbar text. Skannade PDF-filer behöver ett textlager.");
                 text = Cut(text.Trim(), 150_000);
                 cache.Set(key, text, TimeSpan.FromMinutes(30));
                 return new(url.AbsoluteUri, text, null);
