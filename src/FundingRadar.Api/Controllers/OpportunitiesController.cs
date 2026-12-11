@@ -20,7 +20,9 @@ public class OpportunitiesController : ControllerBase
 
     public OpportunitiesController(AppDbContext db) => _db = db;
 
-    private IQueryable<Opportunity> PublishedOpportunities => _db.Opportunities.AsNoTracking()
+    private IQueryable<Opportunity> PublishedOpportunities => Published(_db);
+
+    internal static IQueryable<Opportunity> Published(AppDbContext db) => db.Opportunities.AsNoTracking()
         .Where(o => o.SourceName != "STIM (mock)" &&
             !(o.SourceName == "STIM" && o.Title == "Teknikprojekt inom spelutveckling" &&
               o.SourceUrl == "" && o.Description.Contains("Partner: Nackademin.")));

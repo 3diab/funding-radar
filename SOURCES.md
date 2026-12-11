@@ -41,3 +41,21 @@ Program och metoder som använts:
 - **Git** – För versionhantering och push av ändringar till `main`-grenen.
 - **Node.js / `curl.exe`** – För att testa HTTP-anrop och kontrollera HTTP-statuskoder.
 - **Coolig** – För hosting, database-drift och applikationsoverseeing.
+
+## 6. JohnBot API för Proposal Studio
+
+Sätt `JOHNBOT_API_KEY` i API-tjänstens miljö och skicka `Authorization: Bearer <token>` över HTTPS.
+Åtkomsten är avstängd om variabeln saknas eller är tom. Ta bort eller byt värdet och starta om API-tjänsten för att återkalla nyckeln.
+Saknad eller felaktig nyckel ger `401`. Giltiga anrop har en gräns på 60 per minut och API-instans. Överskriden gräns ger `429`.
+
+Alla sökvägar är skrivskyddade och använder `GET`.
+
+| Sökväg | Innehåll |
+| --- | --- |
+| `/api/johnbot/opportunities` | Inkorgens utlysningar med deadline, källänkar, behörighetskrav och finansieringsvillkor |
+| `/api/johnbot/company-library` | Poster i företagsbiblioteket |
+| `/api/johnbot/company-library/{entryId}` | En post med innehåll |
+| `/api/johnbot/company-library/{entryId}/files` | Metadata för postens bilagor |
+| `/api/johnbot/company-library/{entryId}/files/{fileId}/text` | Bilagans metadata och extraherade text |
+| `/api/johnbot/proposal-drafts` | Sparade ansökningsutkast |
+| `/api/johnbot/proposal-drafts/{opportunityId}` | Ett sparat utkast med innehåll |

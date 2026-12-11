@@ -1,6 +1,7 @@
 using System;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using FundingRadar.Infrastructure.Data;
+using FundingRadar.Api.Authentication;
 using FundingRadar.Api.HostedServices;
 using FundingRadar.Api.Services;
 
@@ -54,7 +56,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return Task.CompletedTask;
     };
-});
+}).AddScheme<AuthenticationSchemeOptions, JohnBotAuthenticationHandler>(
+    JohnBotAuthenticationHandler.SchemeName, _ => { });
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
@@ -62,6 +65,12 @@ builder.Services.AddRateLimiter(options =>
     options.AddFixedWindowLimiter("unlock", limiter =>
     {
         limiter.PermitLimit = 12;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+    options.AddFixedWindowLimiter(JohnBotAuthenticationHandler.SchemeName, limiter =>
+    {
+        limiter.PermitLimit = 60;
         limiter.Window = TimeSpan.FromMinutes(1);
         limiter.QueueLimit = 0;
     });
@@ -198,9 +207,9 @@ app.Use(async (context, next) =>
         context.Response.Headers.CacheControl = "no-store";
     await next();
 });
-app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers().RequireAuthorization();
 
 app.Run();
