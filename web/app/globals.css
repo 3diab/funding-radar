@@ -930,7 +930,7 @@ time,
 .proposal-prose blockquote { margin-inline: 0; padding-inline-start: 1rem; border-inline-start: 3px solid var(--dis); }
 .proposal-prose pre { padding: .75rem; background: var(--kalk); overflow: auto; }
 .proposal-prose table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
-.proposal-prose :is(th, td) { border: 1px solid #cbd9d7; padding: .375rem .625rem; text-align: left; }
+.proposal-prose :is(th, td) { border: 1px solid #cbd9d7; padding: .375rem .625rem; text-align: left; overflow-wrap: normal; }
 .proposal-prose th { background: var(--dis); }
 .proposal-text-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin-top: .5rem; }
 .proposal-text-actions button:first-child { margin-inline-start: -.625rem; }
