@@ -180,8 +180,8 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
 
   async function attach(file: File) {
     if (attachments.length >= 3) return;
-    if (file.size === 0 || file.size > 10 * 1024 * 1024) {
-      setError('Välj en fil på högst 10 MB som innehåller text.');
+    if (file.size === 0 || file.size > 50 * 1024 * 1024) {
+      setError('Välj en fil på högst 50 MB som innehåller text.');
       return;
     }
     await run({ kind: 'upload', label: file.name }, async signal => {
@@ -306,7 +306,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
               <summary aria-label="Lägg till underlag" title="Lägg till underlag">+</summary>
               <div>
                 <button type="button" className="proposal-action" disabled={!!working || draftLocked || attachments.length >= 3}
-                  onClick={chooseFile}>Bifoga fil <small>PDF, DOCX, DOTX, XLSX eller TXT · upp till 3 filer, 10 MB per fil</small></button>
+                  onClick={chooseFile}>Bifoga fil <small>PDF, DOCX, DOTX, XLSX eller TXT · upp till 3 filer, 50 MB per fil</small></button>
               </div>
             </details>
             {working ? <button type="button" className="proposal-send" onClick={stop} aria-label="Avbryt" title="Avbryt">■</button>

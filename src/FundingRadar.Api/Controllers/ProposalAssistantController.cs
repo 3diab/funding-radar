@@ -32,7 +32,7 @@ public sealed class ProposalAssistantController(
     CompanyLibraryRetrieval library, ProposalCallDocuments documents, ILogger<ProposalAssistantController> logger) : ControllerBase
 {
     private const int AttachmentTextLimit = 12_000;
-    private const int AttachmentFileLimit = 10 * 1024 * 1024;
+    private const int AttachmentFileLimit = 50 * 1024 * 1024;
     private const int UploadLimit = AttachmentFileLimit + 64 * 1024;
     // Web defaults: the model's stream uses lowercase JSON keys.
     private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
@@ -51,7 +51,7 @@ public sealed class ProposalAssistantController(
     {
         var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
         if (name.Length is 0 or > 255 || name.Any(char.IsControl) || file.Length is <= 0 or > AttachmentFileLimit)
-            return BadRequest(new { message = "Välj en fil på högst 10 MB med ett giltigt filnamn." });
+            return BadRequest(new { message = "Välj en fil på högst 50 MB med ett giltigt filnamn." });
 
         var extension = Path.GetExtension(name).ToLowerInvariant();
         if (extension is not (".pdf" or ".docx" or ".dotx" or ".xlsx" or ".txt"))
