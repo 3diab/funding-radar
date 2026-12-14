@@ -4,15 +4,12 @@ using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Tokens;
 
 namespace FundingRadar.Api.Services;
 
@@ -25,9 +22,6 @@ namespace FundingRadar.Api.Services;
 public sealed class SupabaseIdentity(IConfiguration configuration, ILogger<SupabaseIdentity> logger)
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
-    private static readonly JsonWebTokenHandler Tokens = new();
-    private readonly SemaphoreSlim keyLock = new(1, 1);
-    private (IReadOnlyList<SecurityKey> Keys, DateTimeOffset Cached)? keyCache;
 
     internal sealed record Identity(string Email, string Name);
     internal sealed record Login(string? AccessToken, string? Email, string? Name, string? Error);
@@ -78,85 +72,40 @@ public sealed class SupabaseIdentity(IConfiguration configuration, ILogger<Supab
         }
     }
 
-    /// <summary>Verifies a Supabase access token by signature, issuer and audience. Returns null when invalid.</summary>
+    /// <summary>
+    /// Verifies a Supabase access token by asking the identity provider itself (the same call
+    /// supabase-js makes), which also returns the person's email and display name. Self-hosted
+    /// GoTrue signs with a shared secret, so there are no public keys to check against locally.
+    /// </summary>
     internal async Task<Identity?> VerifyAsync(string accessToken, CancellationToken token)
     {
-        var (url, _) = Settings();
-        if (url is null) return null;
+        var (url, key) = Settings();
+        if (url is null || key is null || string.IsNullOrWhiteSpace(accessToken)) return null;
         try
         {
-            var keys = await KeysAsync(url, token);
-            var result = await Tokens.ValidateTokenAsync(accessToken, new TokenValidationParameters
-            {
-                IssuerSigningKeys = keys,
-                ValidIssuer = $"{url}/auth/v1",
-                ValidAudience = "authenticated",
-                RequireSignedTokens = true,
-                ValidateIssuer = true,
-                ValidateAudience = true,
-                ValidateLifetime = true,
-                ValidateIssuerSigningKey = true,
-                ClockSkew = TimeSpan.FromMinutes(1),
-            });
-            if (!result.IsValid) return null;
-            var jwt = result.SecurityToken as JsonWebToken;
-            if (jwt is null) return null;
-            string? email = null;
-            string? name = null;
-            foreach (var claim in jwt.Claims)
-            {
-                if (claim.Type == "email") email = claim.Value;
-                else if (claim.Type is "full_name" or "name") name ??= claim.Value;
-            }
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{url}/auth/v1/user");
+            request.Headers.Add("apikey", key);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http.SendAsync(request, token);
+            if (!response.IsSuccessStatusCode) return null;
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+            var email = json.RootElement.TryGetProperty("email", out var value) ? value.GetString() : null;
             if (string.IsNullOrWhiteSpace(email)) return null;
-            if (string.IsNullOrWhiteSpace(name)) name = email.Split('@')[0];
-            return new Identity(email, name);
+            string? name = null;
+            var metadata = json.RootElement.TryGetProperty("user_metadata", out var meta) ? meta : json.RootElement;
+            if (metadata.ValueKind == JsonValueKind.Object)
+                foreach (var field in new[] { "full_name", "name", "display_name" })
+                    if (metadata.TryGetProperty(field, out var field2) && field2.GetString() is { Length: > 0 } text)
+                    {
+                        name = text;
+                        break;
+                    }
+            return new Identity(email, name ?? email.Split('@')[0]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Supabase token verification failed.");
             return null;
         }
-    }
-
-    private async Task<IReadOnlyList<SecurityKey>> KeysAsync(string url, CancellationToken token)
-    {
-        var cached = keyCache;
-        if (cached is { } entry && entry.Cached > DateTimeOffset.UtcNow) return entry.Keys;
-        await keyLock.WaitAsync(token);
-        try
-        {
-            if (keyCache is { } fresh && fresh.Cached > DateTimeOffset.UtcNow) return fresh.Keys;
-            using var response = await Http.GetAsync($"{url}/auth/v1/.well-known/jwks.json", token);
-            response.EnsureSuccessStatusCode();
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
-            var keys = new List<SecurityKey>();
-            foreach (var jwk in json.RootElement.GetProperty("keys").EnumerateArray())
-            {
-                if (jwk.GetProperty("kty").GetString() != "RSA") continue;
-                var modulus = FromBase64Url(jwk.GetProperty("n").GetString() ?? string.Empty);
-                var exponent = FromBase64Url(jwk.GetProperty("e").GetString() ?? string.Empty);
-                keys.Add(new RsaSecurityKey(new RSAParameters { Modulus = modulus, Exponent = exponent }));
-            }
-            if (keys.Count == 0) throw new InvalidOperationException("The identity provider exposed no signing keys.");
-            keyCache = (keys, DateTimeOffset.UtcNow.AddHours(1));
-            return keys;
-        }
-        finally
-        {
-            keyLock.Release();
-        }
-    }
-
-    private static byte[] FromBase64Url(string value)
-    {
-        var padded = value.Replace('-', '+').Replace('_', '/');
-        switch (padded.Length % 4)
-        {
-            case 2: padded += "=="; break;
-            case 3: padded += "="; break;
-            case 1: throw new FormatException("Invalid Base64Url length.");
-        }
-        return Convert.FromBase64String(padded);
     }
 }
