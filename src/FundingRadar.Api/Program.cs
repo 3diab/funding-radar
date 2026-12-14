@@ -161,7 +161,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
     await db.Database.ExecuteSqlRawAsync("""
         ALTER TABLE "CompanyProfiles"
-          ADD COLUMN IF NOT EXISTS "RemovedKeywords" text NOT NULL DEFAULT '';
+          ADD COLUMN IF NOT EXISTS "RemovedKeywords" text NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS "KeywordCategories" text NOT NULL DEFAULT '{}';
         """);
     await db.Database.ExecuteSqlRawAsync("""
         ALTER TABLE "Opportunities"

@@ -1,5 +1,5 @@
-1:HL["/_next/static/css/68cef1f9d1f3d72e.css","style",{"crossOrigin":""}]
-0:["oFMRaGBoGLF1rJ2Z0X3mE",[[["",{"children":["__PAGE__",{}]},"$undefined","$undefined",true],"$L2",[[["$","link","0",{"rel":"stylesheet","href":"/_next/static/css/68cef1f9d1f3d72e.css","precedence":"next","crossOrigin":""}]],"$L3"]]]]
+1:HL["/_next/static/css/0f472bf5b6b60f95.css","style",{"crossOrigin":""}]
+0:["zF149-_sFB13nVpWJMOJH",[[["",{"children":["__PAGE__",{}]},"$undefined","$undefined",true],"$L2",[[["$","link","0",{"rel":"stylesheet","href":"/_next/static/css/0f472bf5b6b60f95.css","precedence":"next","crossOrigin":""}]],"$L3"]]]]
 4:I[6954,[],""]
 5:I[7264,[],""]
 7:{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"}

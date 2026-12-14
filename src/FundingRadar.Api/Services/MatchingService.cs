@@ -1,7 +1,9 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Core.Models;
@@ -71,7 +73,24 @@ public class MatchingService(AppDbContext db)
     public async Task<string[]> GetKeywordsAsync(CancellationToken cancellationToken) =>
         Keywords(await ProfileAsync(cancellationToken) ?? new CompanyProfile());
 
-    public async Task<bool> AddKeywordAsync(string keyword, CancellationToken cancellationToken)
+    /// <summary>
+    /// Keywords grouped into readable tabs. Stored assignments win; everything
+    /// else falls back to the built-in classification and finally to "Övrigt"
+    /// so nothing ever becomes invisible.
+    /// </summary>
+    public async Task<List<KeywordGroup>> GetGroupedAsync(CancellationToken cancellationToken)
+    {
+        var profile = await ProfileAsync(cancellationToken) ?? new CompanyProfile();
+        var categories = ReadCategories(profile.KeywordCategories);
+        return KeywordGroups.Order
+            .Select(category => new KeywordGroup(category, Split(profile.Keywords)
+                .Where(term => CategoryOf(term, categories) == category)
+                .ToArray()))
+            .Where(group => group.Keywords.Length > 0)
+            .ToList();
+    }
+
+    public async Task<bool> AddKeywordAsync(string keyword, string? category, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockMatchingAsync(cancellationToken);
@@ -89,6 +108,10 @@ public class MatchingService(AppDbContext db)
             .Where(term => !string.Equals(term, keyword, StringComparison.OrdinalIgnoreCase)).Append(keyword));
         profile.RemovedKeywords = string.Join("; ", Split(profile.RemovedKeywords)
             .Where(term => !string.Equals(term, keyword, StringComparison.OrdinalIgnoreCase)));
+        var categories = ReadCategories(profile.KeywordCategories);
+        categories[keyword] = KeywordGroups.Order.Any(c => string.Equals(c, category, StringComparison.OrdinalIgnoreCase))
+            ? category! : KeywordGroups.Classify(keyword);
+        profile.KeywordCategories = JsonSerializer.Serialize(categories);
         await UpdateAsync(Keywords(profile), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -112,6 +135,9 @@ public class MatchingService(AppDbContext db)
             .Where(term => !string.Equals(term, keyword, StringComparison.OrdinalIgnoreCase)));
         profile.RemovedKeywords = string.Join("; ", Split(profile.RemovedKeywords).Append(keyword)
             .Distinct(StringComparer.OrdinalIgnoreCase));
+        var categories = ReadCategories(profile.KeywordCategories);
+        categories.Remove(keyword);
+        profile.KeywordCategories = JsonSerializer.Serialize(categories);
         await UpdateAsync(Keywords(profile), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -124,6 +150,26 @@ public class MatchingService(AppDbContext db)
         await UpdateAsync(await GetKeywordsAsync(cancellationToken), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
+
+    private static Dictionary<string, string> ReadCategories(string? json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(json ?? "{}") is { } map
+                ? new Dictionary<string, string>(map, StringComparer.OrdinalIgnoreCase)
+                : new(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (JsonException) { return new(StringComparer.OrdinalIgnoreCase); }
+    }
+
+    private static string CategoryOf(string keyword, Dictionary<string, string> categories)
+    {
+        if (categories.TryGetValue(keyword, out var stored) &&
+            KeywordGroups.Order.Any(c => string.Equals(c, stored, StringComparison.OrdinalIgnoreCase))) return stored;
+        return KeywordGroups.Classify(keyword);
+    }
+
+    public sealed record KeywordGroup(string Category, string[] Keywords);
 
     private Task<CompanyProfile?> ProfileAsync(CancellationToken cancellationToken) =>
         db.CompanyProfiles.OrderBy(profile => profile.Id).FirstOrDefaultAsync(cancellationToken);

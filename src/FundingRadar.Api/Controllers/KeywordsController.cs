@@ -13,7 +13,7 @@ public class KeywordsController(MatchingService matching) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken) =>
-        Ok(await matching.GetKeywordsAsync(cancellationToken));
+        Ok(await matching.GetGroupedAsync(cancellationToken));
 
     [HttpPost]
     [Consumes("application/json")]
@@ -22,7 +22,7 @@ public class KeywordsController(MatchingService matching) : ControllerBase
         var keyword = request.Keyword?.Trim();
         if (string.IsNullOrEmpty(keyword) || keyword.Length > 80 || keyword.IndexOfAny([';', ',', '\r', '\n']) >= 0)
             return BadRequest(new { message = "Ange ett nyckelord eller en fras åt gången." });
-        if (!await matching.AddKeywordAsync(keyword, cancellationToken))
+        if (!await matching.AddKeywordAsync(keyword, request.Category, cancellationToken))
             return Conflict(new { message = "Nyckelordet finns redan." });
         return Ok(await matching.GetKeywordsAsync(cancellationToken));
     }
@@ -38,5 +38,5 @@ public class KeywordsController(MatchingService matching) : ControllerBase
         return Ok(await matching.GetKeywordsAsync(cancellationToken));
     }
 
-    public sealed record AddKeyword(string? Keyword);
+    public sealed record AddKeyword(string? Keyword, string? Category);
 }

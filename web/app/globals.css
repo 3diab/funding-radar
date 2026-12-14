@@ -1080,6 +1080,35 @@ time,
   font: inherit;
   padding: .5rem .625rem;
 }
+.single-field-form select {
+  width: 100%;
+  border: 1px solid var(--sten);
+  border-radius: .25rem;
+  background: var(--papper);
+  color: var(--grafit);
+  font: inherit;
+  padding: .5rem .625rem;
+}
+.keyword-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+.keyword-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  padding: .375rem .875rem;
+  border: 1px solid var(--sten);
+  border-radius: .375rem;
+  background: var(--papper);
+  color: var(--fjord);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.keyword-tab[aria-selected="true"] {
+  background: var(--fjord);
+  border-color: var(--fjord);
+  color: var(--papper);
+}
+.keyword-tab-count { font-weight: 400; opacity: .75; }
 .keyword-list { display: flex; flex-wrap: wrap; list-style: none; padding: 0; gap: .5rem; }
 .keyword-list li {
   display: inline-flex;
