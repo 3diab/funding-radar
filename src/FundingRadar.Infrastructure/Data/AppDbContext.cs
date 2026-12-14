@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
     public DbSet<ProposalDraft> ProposalDrafts { get; set; }
     public DbSet<CompanyLibraryEntry> CompanyLibraryEntries { get; set; }
     public DbSet<CompanyLibraryFile> CompanyLibraryFiles { get; set; }
+    public DbSet<AppUser> AppUsers { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -27,6 +28,7 @@ public class AppDbContext : DbContext
         draft.Property(item => item.CallDetails).HasColumnType("jsonb");
         modelBuilder.Entity<CompanyLibraryFile>().HasOne<CompanyLibraryEntry>().WithMany()
             .HasForeignKey(file => file.EntryId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<AppUser>().HasIndex(user => user.Email).IsUnique();
         var delivery = modelBuilder.Entity<DigestDelivery>();
         delivery.HasKey(row => new { row.RecipientId, row.WeekEnd });
         delivery.HasOne<DigestRecipient>().WithMany().HasForeignKey(row => row.RecipientId);

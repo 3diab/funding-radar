@@ -2,46 +2,104 @@
 
 using System;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using FundingRadar.Api.Services;
+using FundingRadar.Core.Models;
+using FundingRadar.Infrastructure.Data;
 
 namespace FundingRadar.Api.Controllers;
 
 [ApiController]
 [Route("api/access")]
-public class AccessController : ControllerBase
+public class AccessController(AppDbContext db, SupabaseIdentity auth) : ControllerBase
 {
-    // Salted verifier for the shared password. The password itself is never sent to the frontend.
-    private static readonly byte[] Salt = Convert.FromHexString("f95399dbc8f4074bdd065084330cbe0c50cd8161d915bbac");
-    private static readonly byte[] Verifier = Convert.FromHexString("54074806250e4166c3773f65c5a70bcf614016f7d2cb83e7d776bb902e84303f");
-
     [HttpGet]
     public IActionResult Status() => NoContent();
 
-    [HttpPost]
+    /// <summary>
+    /// Step 1: email + password against the shared PVT Supabase Auth project. Returns
+    /// either the TOTP step or, for first-time users, a fresh authenticator secret.
+    /// </summary>
+    [HttpPost("login")]
     [AllowAnonymous]
     [Consumes("application/json")]
     [EnableRateLimiting("unlock")]
-    public async Task<IActionResult> Unlock(UnlockRequest request)
+    public async Task<IActionResult> Login(LoginRequest request, CancellationToken token)
     {
-        if (request.Password is not { Length: > 0 and <= 256 })
-            return Unauthorized();
+        if (request.Email is not { Length: > 0 and <= 256 } || !request.Email.Contains('@') ||
+            request.Password is not { Length: > 0 and <= 256 })
+            return BadRequest(new { message = "Ange e-post och lösenord." });
 
-        var candidate = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(request.Password),
-            Salt, 600_000, HashAlgorithmName.SHA256, Verifier.Length);
-        if (!CryptographicOperations.FixedTimeEquals(candidate, Verifier))
-            return Unauthorized();
+        var login = await auth.LoginAsync(request.Email, request.Password, token);
+        if (login.Error is not null)
+            return login.Error switch
+            {
+                "not-configured" => StatusCode(503, new { message = "Inloggningen är inte konfigurerad på servern." }),
+                "unreachable" => StatusCode(503, new { message = "Kunde inte nå inloggningen. Försök igen." }),
+                _ => Unauthorized(new { message = "E-post eller lösenord stämmer inte." }),
+            };
 
-        var scheme = CookieAuthenticationDefaults.AuthenticationScheme;
-        await HttpContext.SignInAsync(scheme, new ClaimsPrincipal(
-            new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "Funding Radar") }, scheme)));
-        return NoContent();
+        var user = await db.AppUsers.SingleOrDefaultAsync(existing => existing.Email == login.Email, token)
+            ?? new AppUser { Email = login.Email!, CreatedAt = DateTime.UtcNow };
+        if (!string.IsNullOrWhiteSpace(login.Name)) user.Name = login.Name;
+        else if (string.IsNullOrWhiteSpace(user.Name)) user.Name = login.Email!.Split('@')[0];
+        user.LastLoginAt = DateTime.UtcNow;
+        if (user.Id == 0) db.AppUsers.Add(user);
+        await db.SaveChangesAsync(token);
+
+        if (!user.TotpEnabled)
+        {
+            var secret = TotpService.GenerateSecret();
+            return Ok(new { status = "enroll", accessToken = login.AccessToken, secret,
+                otpauth = TotpService.OtpauthUri(secret, user.Email) });
+        }
+        return Ok(new { status = "totp", accessToken = login.AccessToken,
+            message = "Ange koden från autentiseringsappen." });
+    }
+
+    /// <summary>Step 2 for enrolled users: the six-digit authenticator code.</summary>
+    [HttpPost("totp")]
+    [AllowAnonymous]
+    [Consumes("application/json")]
+    [EnableRateLimiting("unlock")]
+    public async Task<IActionResult> Totp(TotpRequest request, CancellationToken token)
+    {
+        var person = await VerifyAsync(request.AccessToken, token);
+        if (person is null) return Unauthorized(new { message = "Inloggningen har upphört. Logga in igen." });
+        var user = await db.AppUsers.SingleOrDefaultAsync(existing => existing.Email == person.Email, token);
+        if (user is null || !user.TotpEnabled || !TotpService.Verify(user.TotpSecret, request.Code, DateTimeOffset.UtcNow))
+            return Unauthorized(new { message = "Koden stämmer inte. Försök igen." });
+        return await SignedIn(user);
+    }
+
+    /// <summary>First login: confirm the authenticator code, then the session is issued.</summary>
+    [HttpPost("enroll")]
+    [AllowAnonymous]
+    [Consumes("application/json")]
+    [EnableRateLimiting("unlock")]
+    public async Task<IActionResult> Enroll(EnrollRequest request, CancellationToken token)
+    {
+        var person = await VerifyAsync(request.AccessToken, token);
+        if (person is null) return Unauthorized(new { message = "Inloggningen har upphört. Logga in igen." });
+        var user = await db.AppUsers.SingleOrDefaultAsync(existing => existing.Email == person.Email, token);
+        if (user is null) return Unauthorized(new { message = "Inloggningen har upphört. Logga in igen." });
+        if (user.TotpEnabled)
+            return TotpService.Verify(user.TotpSecret, request.Code, DateTimeOffset.UtcNow)
+                ? await SignedIn(user)
+                : Unauthorized(new { message = "Koden stämmer inte. Försök igen." });
+        if (!TotpService.Verify(request.Secret, request.Code, DateTimeOffset.UtcNow))
+            return Unauthorized(new { message = "Koden stämmer inte. Försök igen." });
+        user.TotpSecret = request.Secret;
+        user.TotpEnabled = true;
+        await db.SaveChangesAsync(token);
+        return await SignedIn(user);
     }
 
     [HttpDelete]
@@ -51,5 +109,23 @@ public class AccessController : ControllerBase
         return NoContent();
     }
 
-    public sealed record UnlockRequest(string? Password);
+    public sealed record LoginRequest(string? Email, string? Password);
+    public sealed record TotpRequest(string? AccessToken, string? Code);
+    public sealed record EnrollRequest(string? AccessToken, string? Secret, string? Code);
+
+    private Task<SupabaseIdentity.Identity?> VerifyAsync(string? accessToken, CancellationToken token) =>
+        string.IsNullOrWhiteSpace(accessToken)
+            ? Task.FromResult<SupabaseIdentity.Identity?>(null)
+            : auth.VerifyAsync(accessToken, token);
+
+    private async Task<IActionResult> SignedIn(AppUser user)
+    {
+        var scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        await HttpContext.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Name, user.Name),
+            new Claim(ClaimTypes.Email, user.Email),
+        }, scheme)));
+        return NoContent();
+    }
 }

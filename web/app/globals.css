@@ -672,6 +672,24 @@ time,
   cursor: pointer;
 }
 .access-card form p { margin: 0; color: #b4470f; }
+.access-card form p.access-hint { margin: 0 0 .25rem; color: var(--grafit); font-size: .875rem; }
+.access-card .access-qr {
+  display: block;
+  margin: .5rem auto;
+  padding: .5rem;
+  background: #fff;
+  border: 1px solid var(--sten);
+  border-radius: .5rem;
+}
+.access-card .access-secret {
+  margin: 0;
+  color: var(--grafit);
+  font-family: ui-monospace, monospace;
+  font-size: .8125rem;
+  letter-spacing: .08em;
+  word-break: break-all;
+  text-align: center;
+}
 
 .source-form {
   display: grid;
