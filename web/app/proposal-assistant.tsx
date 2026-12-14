@@ -296,17 +296,17 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
               }
             }} />
           <div className="proposal-composer-bar">
-            <input ref={fileInput} type="file" hidden accept=".pdf,.docx,.dotx,.xlsx,.txt"
+            <input ref={fileInput} type="file" hidden multiple accept=".pdf,.docx,.dotx,.xlsx,.txt"
               onChange={event => {
-                const file = event.target.files?.[0];
+                const files = Array.from(event.target.files ?? []);
                 event.target.value = '';
-                if (file) void attach(file);
+                for (const file of files.slice(0, Math.max(0, 3 - attachments.length))) void attach(file);
               }} />
             <details className="proposal-attachment-menu" ref={attachmentsMenu}>
               <summary aria-label="Lägg till underlag" title="Lägg till underlag">+</summary>
               <div>
                 <button type="button" className="proposal-action" disabled={!!working || draftLocked || attachments.length >= 3}
-                  onClick={chooseFile}>Bifoga fil <small>PDF, DOCX, DOTX, XLSX eller TXT · 10 MB per fil</small></button>
+                  onClick={chooseFile}>Bifoga fil <small>PDF, DOCX, DOTX, XLSX eller TXT · upp till 3 filer, 10 MB per fil</small></button>
               </div>
             </details>
             {working ? <button type="button" className="proposal-send" onClick={stop} aria-label="Avbryt" title="Avbryt">■</button>
