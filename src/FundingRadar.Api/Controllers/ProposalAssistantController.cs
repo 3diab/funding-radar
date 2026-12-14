@@ -140,7 +140,8 @@ public sealed class ProposalAssistantController(
         var companyTask = library.FindAsync(retrievalQuery, token);
         await Task.WhenAll(documentTask, companyTask);
         var callDocuments = await documentTask;
-        var companyMaterial = (await companyTask).Take(6).ToList();
+        var (companyEvidence, companyIndexReady) = await companyTask;
+        var companyMaterial = companyEvidence.Take(6).ToList();
         var context = new
         {
             call.Title, call.SourceName,
@@ -162,7 +163,12 @@ public sealed class ProposalAssistantController(
                 Text = ProposalCallDocuments.Excerpt(attachment.Text, question, 6_000),
                 Truncated = attachment.Truncated || attachment.Text.Length > 6_000
             }).ToArray(),
-            CompanyMaterial = companyMaterial.Count > 0 ? companyMaterial : null
+            CompanyMaterial = companyMaterial.Count > 0 ? companyMaterial : null,
+            // The background indexer may not have finished after a new upload;
+            // let the model hedge instead of claiming material does not exist.
+            CompanyMaterialNote = companyIndexReady ? null :
+                "Företagsbibliotekets sökindex byggs i bakgrunden och listan kan vara ofullständig. " +
+                "Hittar du inget relevant företagsmaterial, säg att indexet kan vara ofullständigt i stället för att hävda att material saknas."
         };
         var messages = new List<ChatMessage>
         {
@@ -194,6 +200,15 @@ public sealed class ProposalAssistantController(
                 eller när du skriver ny ansökningstext, ska ---UTKAST--- innehålla HELA det uppdaterade utkastet:
                 ändringen integrerad i det befintliga dokumentet, med oförändrade delar behållna och motsägande
                 eller överflödiga gamla delar borttagna. Skriv aldrig endast ett tillägg som hets på slutet.
+                Formexempel på ett komplett svar:
+                ATT GÖRA: bekräfta budget och partnerroll
+                NÄSTA STEG: skicka avsnitt 1 för genomläsning
+                HÄNDELSE: skrev projektbeskrivningen
+                ---SVAR---
+                Här är projektbeskrivningen, första sektionen.
+                ---UTKAST---
+                # Projektbeskrivning
+                (Hela utkastet med alla sektioner; oförändrade delar behållna.)
                 """)
         };
         var sourceJson = JsonSerializer.Serialize(context, ContextJson);
@@ -227,7 +242,9 @@ public sealed class ProposalAssistantController(
             finally
             {
                 writeGate.Release();
-                heartbeat.Cancel();
+                // Only stop pinging once a terminal event ended the stream;
+                // delta events must not silence the heartbeat mid-generation.
+                if (name is "result" or "error") heartbeat.Cancel();
             }
         }
         var beats = Task.Run(async () =>
@@ -273,7 +290,11 @@ public sealed class ProposalAssistantController(
                         // minutes, and proxies drop connections that carry no bytes
                         // for ~100 s. Streaming keeps tokens flowing end to end.
                         stream = true,
+                        // Keep sampling close to greedy: factual drafting must not
+                        // invent amounts, dates or partners.
+                        temperature = Math.Clamp(configuration.GetValue<double?>("ProposalAi:Temperature") ?? 0.35, 0, 2),
                         max_tokens = configuration.GetValue<int?>("ProposalAi:MaxTokens") ?? 16384,
+                        stream_options = new { include_usage = true },
                         messages = history
                     });
                     using var response = await client.SendAsync(message,
@@ -293,12 +314,18 @@ public sealed class ProposalAssistantController(
                         Chunk? chunk;
                         try { chunk = JsonSerializer.Deserialize<Chunk>(payload, StreamJson); }
                         catch (JsonException) { continue; }
+                        if (chunk?.Usage is { } usage)
+                            logger.LogInformation("Proposal {ProposalId}: generation used {Prompt} prompt / {Completion} completion tokens.",
+                                id, usage.PromptTokens, usage.CompletionTokens);
                         var choice = chunk?.Choices?.FirstOrDefault();
                         var content = choice?.Delta?.Content;
                         if (!string.IsNullOrEmpty(content))
                         {
                             text.Append(content);
                             partContent.Append(content);
+                            // Show the reply while the model writes instead of a
+                            // silent spinner: forward every delta as its own event.
+                            await SendEventAsync("delta", new { content });
                         }
                         if (choice?.FinishReason is { } reason)
                         {
@@ -330,6 +357,7 @@ public sealed class ProposalAssistantController(
                     // Transient network/relay failures should not kill the turn.
                     logger.LogWarning(requestError, "Proposal {ProposalId}: model request failed (attempt {Attempt} of 3).", id, attempt + 1);
                     if (attempt == 2) throw;
+                    await Task.Delay(TimeSpan.FromSeconds(1.5 * (attempt + 1)), CancellationToken.None);
                     messages[^1] = new("user", userMessage + "\nSvara nu på frågan.");
                     continue;
                 }
@@ -337,6 +365,7 @@ public sealed class ProposalAssistantController(
                 {
                     logger.LogWarning("Proposal {ProposalId}: model returned no text (attempt {Attempt} of 3).", id, attempt + 1);
                     if (attempt == 2) break;
+                    await Task.Delay(TimeSpan.FromSeconds(1.5 * (attempt + 1)), CancellationToken.None);
                     messages[^1] = new("user", userMessage + "\nSvara nu på frågan med svensk text.");
                     continue;
                 }
@@ -437,7 +466,9 @@ public sealed class ProposalAssistantController(
     public sealed record AttachmentSource(string Name, string Text, bool Truncated);
     private sealed record ChatMessage(string Role, string Content);
     private sealed record WorkspaceContext(Guid NotesVersion, string WorkingNotes, string? LastTurn);
-    private sealed record Chunk(ChunkChoice[]? Choices);
+    private sealed record Chunk(ChunkChoice[]? Choices, ChunkUsage? Usage = null);
+    private sealed record ChunkUsage([property: JsonPropertyName("prompt_tokens")] int? PromptTokens,
+        [property: JsonPropertyName("completion_tokens")] int? CompletionTokens);
     private sealed record ChunkChoice(ChunkDelta? Delta, [property: JsonPropertyName("finish_reason")] string? FinishReason = null);
     private sealed record ChunkDelta(string? Content);
 }

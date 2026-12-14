@@ -48,7 +48,7 @@ async function readResult<T>(response: Response, fallback: string): Promise<T> {
 // The assistant streams its reply as server-sent events: the connection stays
 // alive with heartbeats while the model works, then delivers one "result" or
 // "error" event. Early validation failures still answer with plain JSON.
-async function readAssistantReply(response: Response, fallback: string): Promise<ChatReply> {
+async function readAssistantReply(response: Response, fallback: string, onDelta?: (chunk: string) => void): Promise<ChatReply> {
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('text/event-stream')) {
     const result = await response.json().catch(() => null);
@@ -65,9 +65,10 @@ async function readAssistantReply(response: Response, fallback: string): Promise
     const name = /^event: (.*)$/m.exec(block)?.[1]?.trim();
     const data = /^data: ([\s\S]*)$/m.exec(block)?.[1];
     if (!name || !data) return;
-    const payload = JSON.parse(data) as { message?: string } & ChatReply;
+    const payload = JSON.parse(data) as { message?: string; content?: string } & ChatReply;
     if (name === 'result') reply = payload;
     else if (name === 'error') failure = payload.message || fallback;
+    else if (name === 'delta' && payload.content) onDelta?.(payload.content);
   };
   while (true) {
     const { done, value } = await reader.read();
@@ -102,6 +103,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
   const { message, attachments } = chat;
   const [error, setError] = useState('');
   const [working, setWorking] = useState<{ kind: 'reply' | 'upload'; label: string } | null>(null);
+  const [live, setLive] = useState('');
   const request = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const attachmentsMenu = useRef<HTMLDetailsElement>(null);
@@ -112,7 +114,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
 
   useEffect(() => {
     if (active && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
-  }, [active, turns, working, error]);
+  }, [active, turns, working, error, live]);
 
   useEffect(() => {
     if (!active || !input.current) return;
@@ -144,6 +146,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
     request.current?.abort();
     request.current = null;
     setWorking(null);
+    setLive('');
   }
 
   async function send(text: string) {
@@ -154,6 +157,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
     onChange(current => ({ ...current, message: '' }));
     // The draft always travels with the message: the assistant edits the
     // document, it does not guess at it from an optional excerpt.
+    setLive('');
     await run({ kind: 'reply', label: question }, async signal => {
       const currentDraft = readDraft();
       const response = await fetch(`/api/proposal-drafts/${callId}/assistant`, {
@@ -166,8 +170,10 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
         }),
         signal,
       });
-      const result = await readAssistantReply(response, 'AI-assistenten kunde inte svara.');
+      const result = await readAssistantReply(response, 'AI-assistenten kunde inte svara.',
+        chunk => { if (!signal.aborted) setLive(current => current + chunk); });
       if (!signal.aborted) {
+        setLive('');
         onReply(result);
       }
     });
@@ -261,7 +267,12 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
           ))}
           {working?.kind === 'reply' && <>
             <p className="proposal-question" aria-label="Du">{working.label}</p>
-            <p className="proposal-working" role="status">Arbetar med förslaget…</p>
+            {live
+              ? <div className="proposal-answer">
+                <h3>AI-assistent</h3>
+                <ProposalText text={live} />
+              </div>
+              : <p className="proposal-working" role="status">Arbetar med förslaget…</p>}
           </>}
         </div>
       </div>

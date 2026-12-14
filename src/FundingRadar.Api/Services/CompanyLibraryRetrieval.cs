@@ -21,10 +21,10 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
     private const int ChunkOverlap = 200;
     private const int BatchSize = 12;
 
-    internal async Task<List<Evidence>> FindAsync(string query, CancellationToken token)
+    internal async Task<(List<Evidence> Evidence, bool IndexReady)> FindAsync(string query, CancellationToken token)
     {
         var settings = embeddings.GetSettings();
-        if (settings is null) return await WithTitleMatchesAsync(query, await RecentAsync(token), token);
+        if (settings is null) return (await WithTitleMatchesAsync(query, await RecentAsync(token), token), false);
         var queryVectors = await embeddings.EmbedAsync(settings, [query], token);
         if (queryVectors is not null)
         {
@@ -36,8 +36,8 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
                 // minutes through a slow endpoint and would push the reply past the proxy timeout.
                 // A background worker fills the index; until then the recent-entry fallback is used.
                 if (await IndexReadyAsync(indexKey, token))
-                    return await WithTitleMatchesAsync(query,
-                        await RankAsync(indexKey, JsonSerializer.Serialize(vector), token), token);
+                    return (await WithTitleMatchesAsync(query,
+                        await RankAsync(indexKey, JsonSerializer.Serialize(vector), token), token), true);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -47,7 +47,7 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
         }
 
         logger.LogWarning("Proposal embeddings unavailable. Using recent approved company library entries.");
-        return await WithTitleMatchesAsync(query, await RecentAsync(token), token);
+        return (await WithTitleMatchesAsync(query, await RecentAsync(token), token), false);
     }
 
     /// <summary>
