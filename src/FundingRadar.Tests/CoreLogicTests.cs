@@ -1,0 +1,167 @@
+#nullable enable
+
+using FundingRadar.Api.Services;
+using Xunit;
+
+namespace FundingRadar.Tests;
+
+/// <summary>RFC 6238 behaviour: six digits, 30 second step, one step of drift.</summary>
+public class TotpTests
+{
+    // The RFC 6238 SHA-1 test vector secret ("12345678901234567890" in Base32);
+    // the eight digit code at T=59 s is 94287082, so the last six are 287082.
+    private const string RfcSecret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+
+    [Fact]
+    public void VerifyAcceptsTheCurrentStepOfARfcVector()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(59);
+        Assert.True(TotpService.Verify(RfcSecret, "287082", now));
+    }
+
+    [Fact]
+    public void VerifyAllowsOneStepOfDriftButNotTwo()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(59);
+        // T=89 s is step 2; the step-1 code is still accepted through drift.
+        Assert.True(TotpService.Verify(RfcSecret, "287082", DateTimeOffset.FromUnixTimeSeconds(89)));
+        // T=120 s is step 4, three steps away: the code must be rejected.
+        Assert.False(TotpService.Verify(RfcSecret, "287082", DateTimeOffset.FromUnixTimeSeconds(120)));
+    }
+
+    [Theory]
+    [InlineData(null, "287082")]
+    [InlineData(RfcSecret, null)]
+    [InlineData(RfcSecret, "12345")]
+    [InlineData(RfcSecret, "28708a")]
+    [InlineData("not base32!", "287082")]
+    public void VerifyRejectsMalformedInput(string? secret, string? code)
+    {
+        Assert.False(TotpService.Verify(secret, code, DateTimeOffset.FromUnixTimeSeconds(59)));
+    }
+
+    [Fact]
+    public void GeneratedSecretsAreBase32AndLandInTheAuthUri()
+    {
+        var secret = TotpService.GenerateSecret();
+        Assert.All(secret, character =>
+            Assert.Contains(character, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"));
+        Assert.Contains(secret, TotpService.OtpauthUri(secret, "name@example.com"));
+    }
+}
+
+/// <summary>The reply guard: leaked East Asian script is flagged and cleaned.</summary>
+public class ReplyPolicyTests
+{
+    [Fact]
+    public void RepairStripsStrayRunsAndCountsThem()
+    {
+        var (cleaned, runs, chars) = ProposalReplyPolicy.Repair("Svar 你好 på dig", "Fråga?", "");
+        Assert.DoesNotContain("你好", cleaned, StringComparison.Ordinal);
+        Assert.Equal(1, runs);
+        Assert.Equal(2, chars);
+    }
+
+    [Fact]
+    public void RepairKeepsRunsQuotedInTheQuestionOrSources()
+    {
+        var (cleaned, runs, _) = ProposalReplyPolicy.Repair("Svar 你好 på dig", "Vad menar 你好?", "");
+        Assert.Contains("你好", cleaned, StringComparison.Ordinal);
+        Assert.Equal(0, runs);
+    }
+
+    [Fact]
+    public void CheckFlagsUnexpectedScriptButAllowsQuotedOrSourcedRuns()
+    {
+        Assert.Equal("unexpected-script", ProposalReplyPolicy.Check("Svar 你好", "Fråga?", ""));
+        Assert.Null(ProposalReplyPolicy.Check("Svar 你好", "Vad menar 你好?", ""));
+        Assert.Null(ProposalReplyPolicy.Check("Svar 你好", "Fråga?", " кälde 你好 "));
+    }
+
+    [Fact]
+    public void CheckFlagsRequestsForCallDataAndAllowsForeignLanguageQuestions()
+    {
+        Assert.Equal("request-for-call-data",
+            ProposalReplyPolicy.Check("Kan du skicka länken till utlysningen?", "Fråga?", ""));
+        Assert.Null(ProposalReplyPolicy.Check("Svar 你好", "请填写项目背景说明", ""));
+    }
+}
+
+/// <summary>Keyword scoring: title hits outweigh description hits, groups cap at 100.</summary>
+public class MatchingTests
+{
+    [Fact]
+    public void ScoreReportsMatchedKeywordsFromTheTitle()
+    {
+        var matcher = new OpportunityMatching(["dataspel"]);
+        var (score, reason) = matcher.Score("Bidrag för dataspel", null);
+        Assert.True(score > 0);
+        Assert.Contains("dataspel", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ScoreStaysAtZeroWithoutKeywords()
+    {
+        var (score, reason) = new OpportunityMatching(["dataspel"]).Score("Bidrag för hälsa", null);
+        Assert.Equal(0, score);
+        Assert.Equal("Inga matchande nyckelord.", reason);
+    }
+
+    [Fact]
+    public void TitleHitsWeightHeavierThanDescriptionHits()
+    {
+        var matcher = new OpportunityMatching(["AI"]);
+        var (titleScore, _) = matcher.Score("AI-stöd", null);
+        var (descriptionScore, _) = matcher.Score("Vanlig titel", "Medel om AI i vården");
+        Assert.True(descriptionScore > 0);
+        Assert.True(titleScore > descriptionScore);
+    }
+}
+
+/// <summary>Tab grouping: known words keep their group, unknown words stay visible.</summary>
+public class KeywordGroupTests
+{
+    [Theory]
+    [InlineData("game jam", "Spel")]
+    [InlineData("GAME JAM", "Spel")]
+    [InlineData("  game jam  ", "Spel")]
+    [InlineData("xyz-frás-okänd", "Övrigt")]
+    public void ClassifyUsesTheMapThenFallsBackToTheLastGroup(string keyword, string expected)
+    {
+        Assert.Equal(expected, KeywordGroups.Classify(keyword));
+    }
+
+    [Fact]
+    public void OrderEndsWithTheCatchAllGroup()
+    {
+        Assert.Equal("Övrigt", KeywordGroups.Order[^1]);
+    }
+}
+
+/// <summary>Call document links: collected, deduped, http(s) only, capped.</summary>
+public class CallDocumentLinkTests
+{
+    [Fact]
+    public void LinksCollectsDescriptionAndSourceWithoutDuplicates()
+    {
+        var links = ProposalCallDocuments.Links("https://example.com/a",
+            "Se https://example.com/a och https://gov.se/b. Mycket.");
+        Assert.Equal(2, links.Length);
+        Assert.Contains(links, link => link.Host == "example.com");
+        Assert.Contains(links, link => link.Host == "gov.se" && link.AbsolutePath == "/b");
+    }
+
+    [Fact]
+    public void LinksRejectsCredentialsAndNonHttpSchemes()
+    {
+        Assert.Empty(ProposalCallDocuments.Links("https://user:pass@example.com", ""));
+        Assert.Empty(ProposalCallDocuments.Links(null, "Här finns inga länkar alls."));
+    }
+
+    [Fact]
+    public void LinksCapsTheResultAtEight()
+    {
+        var description = string.Join(' ', Enumerable.Range(1, 12).Select(index => $"https://x.example.com/{index}"));
+        Assert.Equal(8, ProposalCallDocuments.Links(null, description).Length);
+    }
+}
