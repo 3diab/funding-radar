@@ -221,6 +221,9 @@ app.Use(async (context, next) =>
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+// Liveness probe for the Docker/Coolify health check. Registered before the
+// controller authorization lock so it stays reachable without a session.
+app.MapGet("/healthz", () => Results.Json(new { status = "ok", utcNow = DateTime.UtcNow }));
 app.MapControllers().RequireAuthorization();
 
 app.Run();

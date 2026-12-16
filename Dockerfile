@@ -25,7 +25,7 @@ WORKDIR /app
 COPY --from=api-build /app/publish .
 
 # Install Nginx
-RUN apt-get update && apt-get install -y nginx openssl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y nginx openssl curl && rm -rf /var/lib/apt/lists/*
 
 # Generate self-signed cert for HTTPS
 RUN openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
@@ -45,5 +45,11 @@ RUN chmod +x /start.sh
 
 EXPOSE 80
 ENV ASPNETCORE_URLS=http://+:5000
+
+# Fail the container's health when the API behind nginx is not answering:
+# the platform then recreates it instead of leaving a static site with a
+# dead API behind.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD curl -fsS http://localhost:5000/healthz || exit 1
 
 CMD ["/start.sh"]
