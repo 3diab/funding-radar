@@ -5,6 +5,11 @@ node_modules/
 *.user
 logs/
 
+# Next.js build output. The Docker image builds the web from source
+# (COPY web/ . + npm run build), so the artifacts never enter the deploy.
+web/.next/
+web/out/
+
 # Relay secrets
 relay/.env
 relay/bin/
