@@ -546,6 +546,26 @@ time,
   flex-wrap: wrap;
   gap: .5rem 1rem;
 }
+.inbox-search {
+  min-width: 12rem;
+  padding: .375rem .625rem;
+  border: 1px solid var(--dis);
+  border-radius: .375rem;
+  font: inherit;
+}
+.inbox-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin: .5rem 0;
+  padding: .5rem .75rem;
+  border: 1px solid var(--dis);
+  border-radius: .5rem;
+  background: var(--dis);
+}
+.inbox-bulk-count { font-weight: 600; }
+.opportunity-list .select-col { width: 2.25rem; text-align: center; }
 
 .status-filter {
   position: relative;

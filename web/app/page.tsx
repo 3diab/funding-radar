@@ -306,12 +306,15 @@ async function fetchOpportunities(signal?: AbortSignal): Promise<Opportunity[]> 
   return data;
 }
 
-function OpportunityTable({ opportunities, label, onSelect, sort, onSort }: {
+function OpportunityTable({ opportunities, label, onSelect, sort, onSort, selected, onToggle, onToggleAll }: {
   opportunities: Opportunity[];
   label: string;
   onSelect: (opportunity: Opportunity) => void;
   sort: { key: string; dir: 'asc' | 'desc' };
   onSort: (key: string) => void;
+  selected?: number[];
+  onToggle?: (id: number) => void;
+  onToggleAll?: (ids: number[]) => void;
 }) {
   function dirArrow(key: string) {
     if (sort.key !== key) return <span aria-hidden="true">⇅</span>;
@@ -323,6 +326,11 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort }: {
       <table aria-label={label} role="table">
         <thead role="rowgroup">
           <tr role="row">
+            {onToggle && <th scope="col" role="columnheader" className="select-col">
+              <input type="checkbox" aria-label={`Välj alla rader i ${label}`}
+                checked={opportunities.length > 0 && opportunities.every(item => selected?.includes(item.id))}
+                onChange={() => onToggleAll?.(opportunities.map(item => item.id))} />
+            </th>}
             <th scope="col" role="columnheader">
               <button type="button" className="sort-btn" onClick={() => onSort('title')} aria-sort={sort.key === 'title' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>Utlysning {dirArrow('title')}</button>
             </th>
@@ -348,6 +356,11 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort }: {
                 event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
                 onSelect(opportunity);
               }}>
+                {onToggle && <td role="cell" className="select-col" onClick={event => event.stopPropagation()}>
+                  <input type="checkbox" aria-label={`Välj ${opportunity.title}`}
+                    checked={selected?.includes(opportunity.id) ?? false}
+                    onChange={() => onToggle(opportunity.id)} />
+                </td>}
                 <th scope="row" role="rowheader">
                   <button type="button" className="opportunity-open" aria-haspopup="dialog">
                     <span>
@@ -494,6 +507,11 @@ function Portal({ lock }: { lock: () => void }) {
   const [visibleStatuses, setVisibleStatuses] = useState<OpportunityStatus[]>(statusOptions);
   const [selectedMatchRanges, setSelectedMatchRanges] = useState<MatchRange['value'][]>(
     () => matchRanges.map(range => range.value));
+  const [query, setQuery] = useState('');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkStatus, setBulkStatus] = useState<OpportunityStatus>('Pursue');
+  const [bulkPending, setBulkPending] = useState(false);
+  const [bulkMessage, setBulkMessage] = useState('');
   const sortBy = (key: string) => setSort(prev =>
     prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' });
 
@@ -502,7 +520,9 @@ function Portal({ lock }: { lock: () => void }) {
   ])).sort((a, b) => a.localeCompare(b, 'sv'));
   const allMatchRanges = selectedMatchRanges.length === matchRanges.length;
   const activeMatchRanges = matchRanges.filter(range => selectedMatchRanges.includes(range.value));
+  const needle = query.trim().toLowerCase();
   const visible = (opportunities ?? []).filter(item =>
+    (needle === '' || `${item.title} ${item.sourceName} ${item.description}`.toLowerCase().includes(needle)) &&
     (selectedProgrammes === null || selectedProgrammes.includes(fundingProgramme(item))) &&
     visibleStatuses.includes(workflowStatus(item.status)) &&
     (allMatchRanges || activeMatchRanges.some(range => isInMatchRange(item.matchScore, range))));
@@ -513,6 +533,59 @@ function Portal({ lock }: { lock: () => void }) {
   function updateStatus(id: number, status: OpportunityStatus) {
     setOpportunities(items => items?.map(item => item.id === id ? { ...item, status } : item) ?? null);
     setSelected(item => item?.id === id ? { ...item, status } : item);
+  }
+
+  function toggleId(id: number) {
+    setSelectedIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+  }
+
+  function toggleAll(ids: number[]) {
+    setSelectedIds(current => ids.every(id => current.includes(id))
+      ? current.filter(id => !ids.includes(id))
+      : [...current, ...ids.filter(id => !current.includes(id))]);
+  }
+
+  async function applyBulk() {
+    if (selectedIds.length === 0 || bulkPending) return;
+    setBulkPending(true);
+    setBulkMessage('');
+    try {
+      const results = await Promise.all(selectedIds.map(id =>
+        fetch(`/api/opportunities/${id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: bulkStatus }),
+        }).then(response => ({ id, ok: response.ok }))));
+      const failed = results.filter(result => !result.ok);
+      for (const result of results.filter(result => result.ok)) updateStatus(result.id, bulkStatus);
+      setSelectedIds([]);
+      setBulkMessage(failed.length === 0
+        ? `Status "${statuses[bulkStatus]}" sattes på ${results.length} utlysningar.`
+        : `Status sattes på ${results.length - failed.length} av ${results.length} utlysningar.`);
+    } finally {
+      setBulkPending(false);
+    }
+  }
+
+  function exportCsv() {
+    const escape = (value: string) => `"${value.replaceAll('"', '""')}"`;
+    const rows = visible.map(item => [
+      item.title, item.sourceName, fundingProgramme(item),
+      item.deadline ? deadlineFormat.format(new Date(item.deadline)) : '',
+      item.grantAmount === null ? '' : String(item.grantAmount), item.grantCurrency ?? '',
+      item.matchScore === null ? '' : String(Math.round(item.matchScore)),
+      statuses[workflowStatus(item.status)], item.sourceUrl,
+    ]);
+    const csv = '\uFEFF' + [
+      ['Titel', 'Källa', 'Program', 'Sista ansökan', 'Belopp', 'Valuta', 'Matchning %', 'Status', 'URL'].map(escape).join(';'),
+      ...rows.map(row => row.map(escape).join(';')),
+    ].join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `inkorg-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   useEffect(() => {
@@ -616,6 +689,8 @@ function Portal({ lock }: { lock: () => void }) {
           <div className="section-heading">
             <h2 id="inbox-title">Inkorg</h2>
             <div className="inbox-actions">
+              <input className="inbox-search" type="search" value={query} placeholder="Sök i inkorgen…"
+                aria-label="Sök i inkorgen" onChange={event => setQuery(event.target.value)} />
               {opportunities && (
                 <span className="count">
                   {visible.length} {visible.length === 1 ? 'utlysning' : 'utlysningar'}
@@ -640,9 +715,28 @@ function Portal({ lock }: { lock: () => void }) {
                 disabled={refreshing || (!opportunities && !error)}>
                 <span aria-hidden="true">↻</span> {refreshing ? 'Söker…' : 'Uppdatera'}
               </button>
+              {opportunities && opportunities.length > 0 && (
+                <button type="button" className="refresh-button" onClick={exportCsv} disabled={visible.length === 0}>
+                  Exportera CSV
+                </button>
+              )}
             </div>
           </div>
           <div className="refresh-message" role="status">{refreshMessage}</div>
+          {selectedIds.length > 0 && (
+            <div className="inbox-bulk" role="region" aria-label="Massändring av status">
+              <span className="inbox-bulk-count">{selectedIds.length} valda</span>
+              <select className="refresh-button status-select" value={bulkStatus} aria-label="Nytt status"
+                onChange={event => setBulkStatus(event.target.value as OpportunityStatus)}>
+                {statusOptions.map(value => <option key={value} value={value}>{statuses[value]}</option>)}
+              </select>
+              <button type="button" className="refresh-button" onClick={() => void applyBulk()} disabled={bulkPending}>
+                {bulkPending ? 'Sätter…' : 'Sätt status'}
+              </button>
+              <button type="button" className="refresh-button" onClick={() => setSelectedIds([])} disabled={bulkPending}>Rensa val</button>
+            </div>
+          )}
+          {!!bulkMessage && <div className="refresh-message" role="status">{bulkMessage}</div>}
 
           {error ? (
             <div className="notice" role="alert">
@@ -661,13 +755,13 @@ function Portal({ lock }: { lock: () => void }) {
             <>
               {matched.length > 0 ? (
                 <OpportunityTable opportunities={matched} label="Utlysningar i inkorgen" onSelect={setSelected}
-                  sort={sort} onSort={sortBy} />
+                  sort={sort} onSort={sortBy} selected={selectedIds} onToggle={toggleId} onToggleAll={toggleAll} />
               ) : <p className="notice">Inga utlysningar har en positiv matchning.</p>}
               {unmatched.length > 0 && (
                 <details className="unmatched">
                   <summary>Utan matchning <span>{unmatched.length} · 0 %</span></summary>
                   <OpportunityTable opportunities={unmatched} label="Utlysningar utan matchning" onSelect={setSelected}
-                    sort={sort} onSort={sortBy} />
+                    sort={sort} onSort={sortBy} selected={selectedIds} onToggle={toggleId} onToggleAll={toggleAll} />
                 </details>
               )}
             </>
