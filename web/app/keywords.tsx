@@ -80,6 +80,27 @@ export function Keywords({ onChanged }: { onChanged: () => void }) {
     } finally { setPending(false); }
   }
 
+  async function move(word: string, category: string) {
+    setPending(true);
+    setMessage('');
+    try {
+      const response = await fetch('/api/keywords', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keyword: word, category }),
+      });
+      const raw = await response.json() as KeywordGroup[] | { message?: string };
+      if (!response.ok) throw new Error(Array.isArray(raw) ? 'Nyckelordet kunde inte flyttas.' : raw.message ?? 'Nyckelordet kunde inte flyttas.');
+      const data = raw as KeywordGroup[];
+      setGroups(data);
+      keepActive(data);
+      setMessage(`"${word}" har flyttats till ${category}.`);
+      onChanged();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Nyckelordet kunde inte flyttas.');
+    } finally { setPending(false); }
+  }
+
   return (
     <section className="settings-section" aria-labelledby="keyword-title">
       <div className="section-heading"><h2 id="keyword-title">Matchningsord</h2></div>
@@ -110,6 +131,16 @@ export function Keywords({ onChanged }: { onChanged: () => void }) {
           {groups.find(item => item.category === active)?.keywords.map(word => (
             <li key={word}>
               {word}
+              <select
+                className="keyword-move-select"
+                value={active}
+                disabled={pending}
+                onChange={event => move(word, event.target.value)}
+                title="Flytta till annan grupp"
+                aria-label={`Flytta ${word} till annan grupp`}
+              >
+                {groupNames.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
               <button
                 type="button"
                 className="remove-keyword-btn"

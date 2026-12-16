@@ -745,7 +745,7 @@ time,
   justify-content: space-between;
   gap: 1rem;
   padding: .375rem .625rem;
-  border: 1px solid var(--line, #d7d7d7);
+  border: 1px solid var(--dis);
   border-radius: 6px;
   font-size: .9rem;
 }
@@ -1135,6 +1135,16 @@ time,
   border-radius: .375rem;
   background: var(--dis);
   color: var(--fjord);
+}
+.keyword-move-select {
+  max-width: 9.5rem;
+  padding: .125rem .25rem;
+  border: 1px solid var(--dis);
+  border-radius: .25rem;
+  background: #fff;
+  color: var(--fjord);
+  font: inherit;
+  font-size: .8rem;
 }
 .remove-keyword-btn {
   display: inline-flex;

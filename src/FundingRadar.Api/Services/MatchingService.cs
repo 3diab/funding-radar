@@ -143,6 +143,26 @@ public class MatchingService(AppDbContext db)
         return true;
     }
 
+    public async Task<bool> SetCategoryAsync(string keyword, string category, CancellationToken cancellationToken)
+    {
+        if (!KeywordGroups.Order.Any(c => string.Equals(c, category, StringComparison.OrdinalIgnoreCase))) return false;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockMatchingAsync(cancellationToken);
+        var profile = await ProfileAsync(cancellationToken);
+        if (profile == null) return false;
+        var current = Keywords(profile);
+        if (!current.Contains(keyword, StringComparer.OrdinalIgnoreCase)) return false;
+
+        var categories = ReadCategories(profile.KeywordCategories);
+        var existing = categories.Keys.FirstOrDefault(key => string.Equals(key, keyword, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) categories.Remove(existing);
+        categories[keyword] = category;
+        profile.KeywordCategories = JsonSerializer.Serialize(categories);
+        await UpdateAsync(Keywords(profile), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
     public async Task UpdateMatchesAsync(CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

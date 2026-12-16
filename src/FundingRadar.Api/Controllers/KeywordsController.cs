@@ -27,7 +27,7 @@ public class KeywordsController(MatchingService matching, AppDbContext db) : Con
             return BadRequest(new { message = "Ange ett nyckelord eller en fras åt gången." });
         if (!await matching.AddKeywordAsync(keyword, request.Category, cancellationToken))
             return Conflict(new { message = "Nyckelordet finns redan." });
-        return Ok(await matching.GetKeywordsAsync(cancellationToken));
+        return Ok(await matching.GetGroupedAsync(cancellationToken));
     }
 
     [HttpDelete]
@@ -44,8 +44,21 @@ public class KeywordsController(MatchingService matching, AppDbContext db) : Con
             Action = "Ta bort nyckelord", Detail = trimmed,
         });
         await db.SaveChangesAsync(cancellationToken);
-        return Ok(await matching.GetKeywordsAsync(cancellationToken));
+        return Ok(await matching.GetGroupedAsync(cancellationToken));
+    }
+
+    [HttpPut]
+    [Consumes("application/json")]
+    public async Task<IActionResult> Move(MoveKeyword request, CancellationToken cancellationToken)
+    {
+        var keyword = request.Keyword?.Trim();
+        if (string.IsNullOrEmpty(keyword) || keyword.Length > 80)
+            return BadRequest(new { message = "Ange ett nyckelord att flytta." });
+        if (!await matching.SetCategoryAsync(keyword, request.Category ?? string.Empty, cancellationToken))
+            return NotFound(new { message = "Nyckelordet eller gruppen finns inte." });
+        return Ok(await matching.GetGroupedAsync(cancellationToken));
     }
 
     public sealed record AddKeyword(string? Keyword, string? Category);
+    public sealed record MoveKeyword(string? Keyword, string? Category);
 }
