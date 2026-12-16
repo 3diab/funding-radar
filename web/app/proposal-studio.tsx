@@ -37,6 +37,12 @@ interface Draft {
   loadRevision?: number;
 }
 
+interface HistoryEntry {
+  version: number;
+  updatedAt: string;
+  content: string;
+}
+
 const noTurns: ChatTurn[] = [];
 
 function needsSave(draft: Draft) {
@@ -65,6 +71,9 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   const [listRevision, setListRevision] = useState(0);
   const [loadError, setLoadError] = useState<number | null>(null);
   const [reloadId, setReloadId] = useState<number | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const savedCall = saved.find(item => item.opportunityId === selectedId);
   const liveCall = opportunities?.find(item => item.id === selectedId);
   const call = liveCall ?? (savedCall && { ...savedCall, id: savedCall.opportunityId, description: '' });
@@ -76,6 +85,32 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
     }
   }, [hidden, selectedId]);
   const hasChanges = Object.values(drafts).some(item => item.editorPending || needsSave(item));
+
+  useEffect(() => {
+    setHistory(null);
+    setHistoryOpen(false);
+    setHistoryError('');
+  }, [selectedId]);
+
+  function loadHistory() {
+    if (selectedId === null) return;
+    fetch(`/api/proposal-drafts/${selectedId}/history`, { cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        setHistory(await response.json());
+        setHistoryError('');
+      })
+      .catch(() => setHistoryError('Versionerna kunde inte hämtas.'));
+  }
+
+  function restoreVersion(entry: HistoryEntry) {
+    if (!draftEditor.current?.setContent(entry.content)) {
+      setHistoryError('Versionen kunde inte läsas in i utkastet.');
+      return;
+    }
+    setHistoryError('');
+    loadHistory();
+  }
 
   useEffect(() => {
     if (hidden) return;
@@ -337,8 +372,25 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
               <h3 id="proposal-draft-title">Övningsutkast</h3>
               {!!draft.plainText?.trim() && <button type="button" className="proposal-action" onClick={() => download('pdf')}>Hämta .pdf</button>}
               {!!draft.plainText?.trim() && <button type="button" className="proposal-action" onClick={() => download('docx')}>Hämta .docx</button>}
+              <button type="button" className="proposal-action" aria-expanded={historyOpen} onClick={() => {
+                setHistoryOpen(open => !open);
+                if (history === null) loadHistory();
+              }}>Versioner</button>
               {!!exportError && <p role="alert">{exportError}</p>}
             </div>
+            {historyOpen && <>
+              {!!historyError && <p role="alert">{historyError}</p>}
+              {history === null && !historyError && <p className="proposal-load" role="status">Hämtar versioner…</p>}
+              {history?.length ? <ul className="proposal-history">
+                {[...history].reverse().map(entry => (
+                  <li key={entry.version}>
+                    <span>Version {entry.version} · {new Date(entry.updatedAt).toLocaleString('sv-SE',
+                      { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm' })} · {entry.content.length} tecken</span>
+                    <button type="button" className="proposal-action" onClick={() => restoreVersion(entry)}>Läs in</button>
+                  </li>
+                ))}
+              </ul> : history !== null && <p>Inga äldre versioner ännu.</p>}
+            </>}
             {draftStatus && <p className="proposal-draft-status" role="status">{draftStatus}</p>}
             {draft.problem === 'error' && <button type="button" className="proposal-action"
               onClick={() => setDrafts(current => ({

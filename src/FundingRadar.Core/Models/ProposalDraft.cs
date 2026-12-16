@@ -17,4 +17,6 @@ public class ProposalDraft
     public string WorkingNotes { get; set; } = InitialNotes;
     public Guid NotesVersion { get; set; }
     public string ChatLog { get; set; } = "[]";
+    /// <summary>Bounded undo history of earlier saved versions, oldest first (max 8).</summary>
+    public string History { get; set; } = "[]";
 }

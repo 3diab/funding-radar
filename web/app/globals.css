@@ -732,6 +732,23 @@ time,
 
 .proposal-studio-bar { justify-content: space-between; margin-bottom: 1rem; }
 .proposal-studio-bar h2, .proposal-document-bar h3 { margin: 0; }
+.proposal-history {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: .375rem;
+}
+.proposal-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .375rem .625rem;
+  border: 1px solid var(--line, #d7d7d7);
+  border-radius: 6px;
+  font-size: .9rem;
+}
 .proposal-studio-bar nav,
 .proposal-workbench-nav,
 .proposal-list-actions { display: flex; flex-wrap: wrap; gap: .25rem; }

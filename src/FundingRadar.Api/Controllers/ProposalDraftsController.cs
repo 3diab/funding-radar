@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Text;
@@ -22,6 +23,8 @@ namespace FundingRadar.Api.Controllers;
 public class ProposalDraftsController(AppDbContext db) : ControllerBase
 {
     private const int DraftContentLimit = 2_000_000;
+    private const int HistoryKeep = 8;
+    private static readonly JsonSerializerOptions HistoryJson = new(JsonSerializerDefaults.Web);
 
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken token) => Ok(await db.ProposalDrafts.AsNoTracking()
@@ -39,6 +42,15 @@ public class ProposalDraftsController(AppDbContext db) : ControllerBase
             draft.Version, draft.UpdatedAt, notes = draft.WorkingNotes,
             turns = JsonSerializer.Deserialize<JsonElement>(draft.ChatLog)
         });
+    }
+
+    [HttpGet("{id:long}/history")]
+    public async Task<IActionResult> History(long id, CancellationToken token)
+    {
+        var stored = await db.ProposalDrafts.AsNoTracking().Where(draft => draft.OpportunityId == id)
+            .Select(draft => draft.History).SingleOrDefaultAsync(token);
+        return stored is null ? NotFound()
+            : Ok(JsonSerializer.Deserialize<HistoryEntry[]>(stored, HistoryJson));
     }
 
     [HttpGet("{id:long}/notes")]
@@ -94,10 +106,28 @@ public class ProposalDraftsController(AppDbContext db) : ControllerBase
         }
         else
         {
+            var current = await db.ProposalDrafts.AsNoTracking()
+                .Where(draft => draft.OpportunityId == id)
+                .Select(draft => new { draft.Content, draft.Version, draft.UpdatedAt, draft.History })
+                .SingleOrDefaultAsync(token);
+            if (current is null)
+                return NotFound(new { message = "Utlysningen finns inte längre i inkorgen." });
+            if (current.Version != request.Version)
+                return Conflict(new { message = "En nyare version finns sparad." });
+
+            // Keep a bounded undo history so an accidental overwrite can be read back.
+            var past = JsonSerializer.Deserialize<List<HistoryEntry>>(current.History, HistoryJson) ?? [];
+            if (!string.Equals(current.Content, content, StringComparison.Ordinal))
+            {
+                past.Add(new HistoryEntry(current.Version, current.UpdatedAt, current.Content));
+                if (past.Count > HistoryKeep) past = past[^HistoryKeep..];
+            }
+            var historyJson = JsonSerializer.Serialize(past, HistoryJson);
             var updated = await db.ProposalDrafts.Where(draft => draft.OpportunityId == id && draft.Version == request.Version)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(draft => draft.Content, content)
                     .SetProperty(draft => draft.Version, draft => draft.Version + 1)
-                    .SetProperty(draft => draft.UpdatedAt, now), token);
+                    .SetProperty(draft => draft.UpdatedAt, now)
+                    .SetProperty(draft => draft.History, historyJson), token);
             if (updated > 0) return Ok(new { version = request.Version + 1, updatedAt = now });
         }
 
@@ -107,4 +137,5 @@ public class ProposalDraftsController(AppDbContext db) : ControllerBase
     }
 
     public sealed record DraftUpdate(string? Content, int Version);
+    public sealed record HistoryEntry(int Version, DateTime UpdatedAt, string Content);
 }
