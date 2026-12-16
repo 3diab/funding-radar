@@ -1,15 +1,18 @@
 #nullable enable
 
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Api.Services;
+using FundingRadar.Core.Models;
+using FundingRadar.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FundingRadar.Api.Controllers;
 
 [ApiController]
 [Route("api/keywords")]
-public class KeywordsController(MatchingService matching) : ControllerBase
+public class KeywordsController(MatchingService matching, AppDbContext db) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken) =>
@@ -35,6 +38,12 @@ public class KeywordsController(MatchingService matching) : ControllerBase
             return BadRequest(new { message = "Ange ett nyckelord att ta bort." });
         if (!await matching.RemoveKeywordAsync(trimmed, cancellationToken))
             return NotFound(new { message = "Nyckelordet hittades inte." });
+        db.AuditLogs.Add(new AuditEntry
+        {
+            At = DateTime.UtcNow, Email = User.FindFirst(ClaimTypes.Email)?.Value ?? "okänd",
+            Action = "Ta bort nyckelord", Detail = trimmed,
+        });
+        await db.SaveChangesAsync(cancellationToken);
         return Ok(await matching.GetKeywordsAsync(cancellationToken));
     }
 

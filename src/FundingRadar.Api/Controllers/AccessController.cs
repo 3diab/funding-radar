@@ -1,6 +1,8 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +11,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using FundingRadar.Api.Services;
 using FundingRadar.Core.Models;
@@ -18,7 +21,7 @@ namespace FundingRadar.Api.Controllers;
 
 [ApiController]
 [Route("api/access")]
-public class AccessController(AppDbContext db, SupabaseIdentity auth) : ControllerBase
+public class AccessController(AppDbContext db, SupabaseIdentity auth, IConfiguration configuration) : ControllerBase
 {
     [HttpGet]
     public IActionResult Status() => NoContent();
@@ -121,11 +124,20 @@ public class AccessController(AppDbContext db, SupabaseIdentity auth) : Controll
     private async Task<IActionResult> SignedIn(AppUser user)
     {
         var scheme = CookieAuthenticationDefaults.AuthenticationScheme;
-        await HttpContext.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(new[]
+        var claims = new List<Claim>
         {
-            new Claim(ClaimTypes.Name, user.Name),
-            new Claim(ClaimTypes.Email, user.Email),
-        }, scheme)));
+            new(ClaimTypes.Name, user.Name),
+            new(ClaimTypes.Email, user.Email),
+        };
+        // Destructive shared actions (deleting a proposal for everyone) are reserved
+        // for the addresses listed in the AdminEmails server configuration.
+        if (IsAdmin(user.Email)) claims.Add(new Claim(ClaimTypes.Role, "admin"));
+        await HttpContext.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(claims, scheme)));
         return NoContent();
     }
+
+    private bool IsAdmin(string email) =>
+        (configuration["AdminEmails"] ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(admin => string.Equals(admin, email, StringComparison.OrdinalIgnoreCase));
 }

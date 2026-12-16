@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Core.Models;
@@ -64,8 +65,17 @@ public class CompanyLibraryController(AppDbContext db) : ControllerBase
         if (version < 1) return InvalidEntry();
         var deleted = await db.CompanyLibraryEntries.Where(row => row.Id == id && row.Version == version)
             .ExecuteDeleteAsync(token);
-        return deleted > 0 ? NoContent() :
-            Conflict(new { message = "Underlaget har ändrats eller tagits bort. Öppna den sparade versionen igen." });
+        if (deleted > 0)
+        {
+            db.AuditLogs.Add(new AuditEntry
+            {
+                At = DateTime.UtcNow, Email = User.FindFirst(ClaimTypes.Email)?.Value ?? "okänd",
+                Action = "Ta bort företagsunderlag", Detail = $"Underlag {id}, version {version}",
+            });
+            await db.SaveChangesAsync(token);
+            return NoContent();
+        }
+        return Conflict(new { message = "Underlaget har ändrats eller tagits bort. Öppna den sparade versionen igen." });
     }
 
     private BadRequestObjectResult InvalidEntry() =>

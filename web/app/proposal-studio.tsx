@@ -189,6 +189,10 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
     setRemoveMessage('');
     try {
       const response = await fetch(`/api/proposal-drafts/${item.opportunityId}?version=${item.version}`, { method: 'DELETE' });
+      if (response.status === 403) {
+        setRemoveMessage('Förslaget kan endast tas bort av en administratör.');
+        return;
+      }
       if (response.status === 409) {
         setRemoveMessage('En nyare version finns sparad. Öppna den innan du försöker igen.');
         setListRevision(current => current + 1);

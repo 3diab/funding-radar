@@ -16,6 +16,7 @@ public class AppDbContext : DbContext
     public DbSet<CompanyLibraryEntry> CompanyLibraryEntries { get; set; }
     public DbSet<CompanyLibraryFile> CompanyLibraryFiles { get; set; }
     public DbSet<AppUser> AppUsers { get; set; }
+    public DbSet<AuditEntry> AuditLogs { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

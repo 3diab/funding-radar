@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -9,6 +10,7 @@ using System.Threading.Tasks;
 using FundingRadar.Api.Services;
 using FundingRadar.Core.Models;
 using FundingRadar.Infrastructure.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -49,13 +51,23 @@ public class ProposalDraftsController(AppDbContext db) : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [Authorize(Policy = "Admin")]
     public async Task<IActionResult> Remove(long id, [FromQuery] int version, CancellationToken token)
     {
         if (version < 1) return BadRequest();
         var removed = await db.ProposalDrafts
             .Where(draft => draft.OpportunityId == id && draft.Version == version)
             .ExecuteDeleteAsync(token);
-        if (removed > 0) return NoContent();
+        if (removed > 0)
+        {
+            db.AuditLogs.Add(new AuditEntry
+            {
+                At = DateTime.UtcNow, Email = User.FindFirst(ClaimTypes.Email)?.Value ?? "okänd",
+                Action = "Ta bort förslag", Detail = $"Utlysning {id}, version {version}",
+            });
+            await db.SaveChangesAsync(token);
+            return NoContent();
+        }
 
         return await db.ProposalDrafts.AnyAsync(draft => draft.OpportunityId == id, token)
             ? Conflict(new { message = "En nyare version finns sparad." })
