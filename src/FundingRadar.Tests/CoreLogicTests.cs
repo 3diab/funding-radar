@@ -165,3 +165,27 @@ public class CallDocumentLinkTests
         Assert.Equal(8, ProposalCallDocuments.Links(null, description).Length);
     }
 }
+
+public class RetrievalTests
+{
+    private static CompanyLibraryRetrieval.Evidence Evidence(string title, string content, double similarity) =>
+        new("profile", title, null, content, "source", similarity);
+
+    [Fact]
+    public void LexicalRatioScoresFullPartialAndNoOverlap()
+    {
+        Assert.Equal(1, CompanyLibraryRetrieval.LexicalRatio("Budget and impact", "budget and impact statements"));
+        Assert.Equal(0.5, CompanyLibraryRetrieval.LexicalRatio("budget impact", "only budget here"));
+        Assert.Equal(0, CompanyLibraryRetrieval.LexicalRatio("zzz qqq", "aaa bbb ccc"));
+    }
+
+    [Fact]
+    public void RerankPrefersLexicalMatchOverSlightlyHigherVectorSimilarity()
+    {
+        var vectorHit = Evidence("A", "unrelated content about games", 0.60);
+        var lexicalHit = Evidence("B", "budget impact statements", 0.50);
+        var ordered = CompanyLibraryRetrieval.Rerank("budget impact", [vectorHit, lexicalHit]);
+        Assert.Equal("B", ordered[0].Title);
+        Assert.Equal(2, ordered.Count);
+    }
+}

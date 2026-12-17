@@ -37,7 +37,7 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
                 // A background worker fills the index; until then the recent-entry fallback is used.
                 if (await IndexReadyAsync(indexKey, token))
                     return (await WithTitleMatchesAsync(query,
-                        await RankAsync(indexKey, JsonSerializer.Serialize(vector), token), token), true);
+                        Rerank(query, await RankAsync(indexKey, JsonSerializer.Serialize(vector), token)), token), true);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -211,6 +211,25 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
         await transaction.CommitAsync(token);
     }
 
+    /// <summary>
+    /// Vector similarity alone drops chunks that paraphrase the query in different
+    /// words; a lexical overlap bonus rescues them inside the already threshold-filtered
+    /// candidate set, so nothing outside the similarity floor can enter.
+    /// </summary>
+    internal static List<Evidence> Rerank(string query, List<Evidence> candidates) =>
+        [.. candidates.OrderByDescending(e => e.Similarity + 0.35 * LexicalRatio(query, e.Content + " " + e.Title))];
+
+    internal static double LexicalRatio(string query, string evidence)
+    {
+        var terms = QueryTerms(query);
+        return terms.Length == 0 ? 0 :
+            (double)terms.Count(term => evidence.Contains(term, StringComparison.OrdinalIgnoreCase)) / terms.Length;
+    }
+
+    private static string[] QueryTerms(string query) =>
+        System.Text.RegularExpressions.Regex.Split(query.ToLowerInvariant(), @"[^\p{L}\p{N}]+")
+            .Where(term => term.Length >= 4).Distinct().ToArray();
+
     private Task<List<Evidence>> RankAsync(string indexKey, string queryVector, CancellationToken token)
     {
         var topK = Math.Clamp(configuration.GetValue("ProposalEmbeddings:TopK", 12), 1, 12);
@@ -232,7 +251,8 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
             )
             SELECT "Kind", "Title", "SourceUrl", "Content",
                 '/api/company-library/' || "EntryId" ||
-                    COALESCE('/files/' || "FileId" || ' (' || "FileName" || ')', '') AS "Source"
+                    COALESCE('/files/' || "FileId" || ' (' || "FileName" || ')', '') AS "Source",
+                (1.0 - "distance") AS "Similarity"
             FROM ranked WHERE distance < 1.0 - {threshold}
             ORDER BY distance, "EntryId", "FileId" NULLS FIRST, "Position"
             LIMIT {topK}
@@ -295,6 +315,7 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
         }
     }
 
-    internal sealed record Evidence(string Kind, string Title, string? SourceUrl, string Content, string Source);
+    internal sealed record Evidence(string Kind, string Title, string? SourceUrl, string Content, string Source,
+        double Similarity = 0);
     private sealed record LibrarySource(long EntryId, long? FileId, int Version, string Label);
 }
