@@ -16,6 +16,7 @@ export interface ChatTurn {
   draftText?: string;
   truncated?: boolean;
   sources?: { url: string; error?: string }[];
+  company?: { kind: string; title: string; url?: string }[];
 }
 
 export interface ChatReply {
@@ -260,6 +261,16 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
                   <ul>{turn.sources.map(source => <li key={source.url}>
                     <a href={source.url} target="_blank" rel="noreferrer">{source.url}</a>
                     {source.error && <div>{source.error}</div>}
+                  </li>)}</ul>
+                </details>}
+                {!!turn.company?.length && <details className="proposal-source-details">
+                  <summary>Företagsmaterial i svaret</summary>
+                  <ul>{turn.company.map(item => <li key={item.title}>
+                    {item.url
+                      ? <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
+                      : <span>{item.title}</span>}
+                    <div>{item.kind === 'proposal' ? 'Tidigare ansökan' :
+                      item.kind === 'project' ? 'Projektbeskrivning' : 'Företagsprofil'}</div>
                   </li>)}</ul>
                 </details>}
               </div>

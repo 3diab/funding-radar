@@ -186,7 +186,8 @@ public sealed class ProposalAssistantController(
                 Skriv hela svaret, utkastet och anteckningarna på svenska om användaren inte uttryckligen ber om
                 ett annat språk. Behåll källtitlar och namn.
                 Citera länken eller filnamnet för viktiga källbelagda påståenden. Citera olästa länkar som referenser,
-                inte som lästa dokument.
+                inte som lästa dokument. När svaret bygger på Företagsmaterial från företagsbiblioteket,
+                nämn titeln på det material du bygger på i svaret.
                 Tidigare åtaganden är historiska. Hitta inte på projekt, partner, resultat, belopp,
                 datum eller behörighetskrav. Skriv för granskning. Använd arbetsanteckningarna som minne.
                 Börja varje svar med tre korta rader och avgränsaren nedan. Behåll sådant som fortfarande gäller,
@@ -405,7 +406,11 @@ public sealed class ProposalAssistantController(
                     question, answer = work.Answer, draftText = work.DraftText,
                     truncated = hitLimit,
                     sources = callDocuments.Length == 0 ? null : callDocuments.Select(document =>
-                        new { url = document.Url, error = document.Error }).ToArray()
+                        new { url = document.Url, error = document.Error }).ToArray(),
+                    // Show which company-library material grounded the answer so
+                    // reviewers can verify claims instead of trusting prose.
+                    company = companyMaterial.Count == 0 ? null : companyMaterial.Select(item =>
+                        new { item.Kind, item.Title, url = item.SourceUrl }).ToArray()
                 };
                 var chat = JsonSerializer.Serialize(new[] { turn }, ContextJson);
                 var stored = workspace is null
