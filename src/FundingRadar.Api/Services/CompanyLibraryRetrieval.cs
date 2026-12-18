@@ -230,7 +230,7 @@ public sealed class CompanyLibraryRetrieval(AppDbContext db, ProposalEmbeddings 
         System.Text.RegularExpressions.Regex.Split(query.ToLowerInvariant(), @"[^\p{L}\p{N}]+")
             .Where(term => term.Length >= 4).Distinct().ToArray();
 
-    private Task<List<Evidence>> RankAsync(string indexKey, string queryVector, CancellationToken token)
+    internal Task<List<Evidence>> RankAsync(string indexKey, string queryVector, CancellationToken token)
     {
         var topK = Math.Clamp(configuration.GetValue("ProposalEmbeddings:TopK", 12), 1, 12);
         var threshold = configuration.GetValue("ProposalEmbeddings:SimilarityThreshold", 0.50);

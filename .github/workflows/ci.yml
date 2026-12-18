@@ -32,3 +32,28 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  retrieval-eval:
+    name: Retrieval eval (pgvector)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      FUNDINGRADAR_EVAL_DB: Host=localhost;Port=5432;Username=postgres;Password=postgres;Database=postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: retrieval eval
+        run: dotnet test src/FundingRadar.Tests/FundingRadar.Tests.csproj -c Release --nologo --filter RetrievalEvalTests
