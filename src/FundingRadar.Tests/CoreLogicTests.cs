@@ -254,3 +254,22 @@ public class DigestUpcomingTests
         Assert.Contains("Kommande deadlines", content.Html);
     }
 }
+
+public class CollaborationExtractionTests
+{
+    [Theory]
+    [InlineData("Minst två oberoende organisationer från två länder ska delta.", null, "partner")]
+    [InlineData(null, "Ansökan kräver ett konsortium med minst tre parter.", "partner")]
+    [InlineData("Ansökan kan göras ensam av en aktör.", null, "solo")]
+    [InlineData(null, "Sök gärna om ni har intresse av utlysningen.", null)]
+    public void OnlyExplicitWordingsBecomeBadges(string? eligibility, string? description, string? format)
+    {
+        var facts = CollaborationExtraction.FromText(eligibility, description);
+        if (format is null)
+        {
+            Assert.Null(facts);
+            return;
+        }
+        Assert.Contains($"\"format\":\"{format}\"", facts);
+    }
+}

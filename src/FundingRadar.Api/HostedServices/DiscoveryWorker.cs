@@ -113,6 +113,7 @@ public class DiscoveryWorker(
             foreach (var source in sources.Where(source => integrated.TryGetValue(source.Kind, out var success) && success))
                 await SaveScanStatusAsync(db, source.Id, "checked", cancellationToken);
             await matchingService.UpdateMatchesAsync(cancellationToken);
+            await CollaborationExtraction.FillMissingAsync(db, cancellationToken);
             var failed = new List<string>();
             if (active.Contains("vinnova") && !vinnovaLive) failed.Add("Vinnova");
             if (active.Contains("eu") && !euLive) failed.Add("EU Funding & Tenders");
