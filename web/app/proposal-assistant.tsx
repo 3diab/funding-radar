@@ -17,12 +17,22 @@ export interface ChatTurn {
   truncated?: boolean;
   sources?: { url: string; error?: string }[];
   company?: { kind: string; title: string; url?: string }[];
+  rewriteApplied?: boolean;
+}
+
+// Client-side facts about the draft at send time: the studio only replaces
+// the draft when none of them disqualifies the rewrite.
+export interface ReplyGuard {
+  callId: number;
+  excerpted: boolean;
+  draftAtSend: string;
 }
 
 export interface ChatReply {
   turn: ChatTurn;
   notes: string;
   createdVersion?: number;
+  guard?: ReplyGuard;
 }
 
 export interface ProposalChat {
@@ -161,6 +171,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
     setLive('');
     await run({ kind: 'reply', label: question }, async signal => {
       const currentDraft = readDraft();
+      const excerpted = currentDraft.length > draftContextLimit;
       const response = await fetch(`/api/proposal-drafts/${callId}/assistant`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -175,6 +186,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
         chunk => { if (!signal.aborted) setLive(current => current + chunk); });
       if (!signal.aborted) {
         setLive('');
+        result.guard = { callId, excerpted, draftAtSend: currentDraft };
         onReply(result);
       }
     });
@@ -243,6 +255,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
                 {turn.draftText && <section className="proposal-artifact">
                   <h4>Utkastet har uppdaterats av assistenten</h4>
                   <ProposalText text={turn.draftText} />
+                  {turn.rewriteApplied === false && <p className="proposal-guard-note">Skrivningen tillades inte automatiskt (utdrag, avbruten generering eller ändrat utkast). Kopiera den om du vill använda den.</p>}
                   {index === turns.length - 1 && undoDraft && <div className="proposal-text-actions">
                     <button type="button" className="proposal-action" disabled={draftLocked}
                       onClick={undoDraft}>Ångra AI-skrivningen</button>

@@ -255,14 +255,19 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   }
 
   function recordReply(call: ProposalCall, reply: ChatReply) {
-    // When the assistant rewrote the draft, replace it directly (undoable) instead of
-    // waiting for the user to press an "add to draft" button.
     const rewrite = reply.turn.draftText;
-    if (rewrite && draftEditor.current) {
-      const previousHtml = draftEditor.current.getHtml();
-      if (draftEditor.current.setContent(rewrite)) {
-        setAiUndo({ callId: call.id, html: previousHtml });
+    if (rewrite) {
+      // Only replace the draft when the full text went to the model, generation
+      // finished, the call and the editor are unchanged; otherwise show, don't apply.
+      const guard = reply.guard;
+      let applied = false;
+      if (guard && guard.callId === call.id && !guard.excerpted && !reply.turn.truncated
+        && draftEditor.current && guard.draftAtSend === draftEditor.current.getText()) {
+        const previousHtml = draftEditor.current.getHtml();
+        applied = draftEditor.current.setContent(rewrite);
+        if (applied) setAiUndo({ callId: call.id, html: previousHtml });
       }
+      reply.turn = { ...reply.turn, rewriteApplied: applied };
     }
     setDrafts(current => {
       const existing = current[call.id];
