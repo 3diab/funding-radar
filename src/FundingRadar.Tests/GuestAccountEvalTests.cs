@@ -265,7 +265,8 @@ public class GuestAccountEvalTests
             using (await Send(HttpMethod.Put, companyPath, HttpStatusCode.OK,
                 new { content = "Uppdaterat företagsutkast", version = 1 }, company)) { }
 
-            now.Advance(TimeSpan.FromDays(2));
+            await db.Opportunities.Where(item => item.Id == closing.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.Deadline, now.GetUtcNow().UtcDateTime.AddSeconds(-1)));
             using (await Send(HttpMethod.Put, $"/api/guest/drafts/{closing.Id}", HttpStatusCode.NotFound, firstBody, firstGuest)) { }
             await db.Opportunities.Where(item => item.Id == call.Id).ExecuteDeleteAsync();
             using var first = await Send(HttpMethod.Get, path, HttpStatusCode.OK, cookie: firstGuest);
@@ -328,7 +329,8 @@ public class GuestAccountEvalTests
             var options = app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme);
             var identity = new ClaimsIdentity([new Claim(ClaimTypes.Email, address)], scheme);
             if (isAdmin) identity.AddClaim(new Claim(ClaimTypes.Role, "admin"));
-            var properties = new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(10) };
+            // The test host uses this clock for cookies and advances it across invitation expiry.
+            var properties = new AuthenticationProperties { ExpiresUtc = now.GetUtcNow().AddDays(7) };
             return options.Cookie.Name + "=" + options.TicketDataFormat.Protect(
                 new AuthenticationTicket(new ClaimsPrincipal(identity), properties, scheme));
         }
