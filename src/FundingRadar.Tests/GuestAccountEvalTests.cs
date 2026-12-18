@@ -191,9 +191,13 @@ public class GuestAccountEvalTests
             using (await Send(HttpMethod.Delete, $"/api/guest-invitations/accounts/{registered.Id}",
                 HttpStatusCode.NoContent, cookie: company)) { }
             using (await Send(HttpMethod.Get, "/api/guest", HttpStatusCode.Unauthorized, cookie: loginCookie)) { }
-            using (await Send(HttpMethod.Post, $"/api/guest-invitations/accounts/{registered.Id}/recover",
+            var recoveryPath = $"/api/guest-invitations/accounts/{registered.Id}/recover";
+            using (await Send(HttpMethod.Post, recoveryPath,
                 HttpStatusCode.BadRequest, new { identityVerified = false }, adminCookie)) { }
-            using (await Send(HttpMethod.Post, $"/api/guest-invitations/accounts/{registered.Id}/recover",
+            using (await Send(HttpMethod.Post, recoveryPath,
+                HttpStatusCode.TooManyRequests, new { identityVerified = true }, adminCookie)) { }
+            now.Advance(TimeSpan.FromHours(1));
+            using (await Send(HttpMethod.Post, recoveryPath,
                 HttpStatusCode.NoContent, new { identityVerified = true }, adminCookie)) { }
             var recovery = await Accept(NextToken());
             using var recovered = await Enroll(recovery, newPassword);
