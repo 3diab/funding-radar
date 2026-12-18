@@ -106,6 +106,26 @@ function CollaborationFacts({ facts }: { facts: string | null }) {
   );
 }
 
+// Inbox filters survive reloads: read once after mount, then write every change.
+// The first write is skipped so the stored view is not overwritten before it is read.
+function useStoredState<T>(key: string, initial: T) {
+  const [value, setValue] = useState<T>(initial);
+  const first = useRef(true);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) setValue(JSON.parse(raw) as T);
+    } catch { /* private mode or corrupt entry: keep defaults */ }
+  }, [key]);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch { /* private mode */ }
+  }, [key, value]);
+  return [value, setValue] as const;
+}
+
 function Deadline({ value, withTime = false }: { value: string | null; withTime?: boolean }) {
   const date = value ? new Date(value) : null;
   if (!date || Number.isNaN(date.getTime())) return <>–</>;
@@ -536,10 +556,10 @@ function Portal({ lock }: { lock: () => void }) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState('');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
-  const [selectedProgrammes, setSelectedProgrammes] = useState<string[] | null>(null);
-  const [visibleStatuses, setVisibleStatuses] = useState<OpportunityStatus[]>(statusOptions);
-  const [selectedMatchRanges, setSelectedMatchRanges] = useState<MatchRange['value'][]>(
-    () => matchRanges.map(range => range.value));
+  const [selectedProgrammes, setSelectedProgrammes] = useStoredState<string[] | null>('fr.programmes', null);
+  const [visibleStatuses, setVisibleStatuses] = useStoredState<OpportunityStatus[]>('fr.statuses', statusOptions);
+  const [selectedMatchRanges, setSelectedMatchRanges] = useStoredState<MatchRange['value'][]>(
+    'fr.match', matchRanges.map(range => range.value));
   const [query, setQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [bulkStatus, setBulkStatus] = useState<OpportunityStatus>('Pursue');
@@ -744,6 +764,13 @@ function Portal({ lock }: { lock: () => void }) {
                   options={statusOptions.map(value => ({ value, label: statuses[value] }))}
                   selected={visibleStatuses} onChange={setVisibleStatuses} />
               )}
+              <button type="button" className="refresh-button" onClick={() => {
+                setSelectedProgrammes(null);
+                setVisibleStatuses(statusOptions);
+                setSelectedMatchRanges(matchRanges.map(range => range.value));
+              }}>
+                Återställ filter
+              </button>
               <button type="button" className="refresh-button" onClick={() => setAddingCall(true)}>
                 + Lägg till utlysning
               </button>
