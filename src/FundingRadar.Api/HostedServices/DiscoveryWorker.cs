@@ -103,6 +103,13 @@ public class DiscoveryWorker(
             var websiteResults = (await websiteScan).Concat(await fallbackScan).ToArray();
             await OpportunitiesFromRemovedSources(db.Opportunities, db.FundingSources).ExecuteDeleteAsync(cancellationToken);
             await StoreWebsiteScansAsync(db, websites.Concat(fallbackSources).ToArray(), websiteResults, cancellationToken);
+            // A fallback scan is not the primary feed: label it so the Sources tab
+            // never presents a degraded check as a healthy one.
+            var fallbackIds = fallbackSources.Select(source => source.Id).ToArray();
+            if (fallbackIds.Length > 0)
+                await db.FundingSources
+                    .Where(source => fallbackIds.Contains(source.Id) && source.ScanStatus == "checked")
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(source => source.ScanStatus, "degraded"), cancellationToken);
             foreach (var source in sources.Where(source => integrated.TryGetValue(source.Kind, out var success) && success))
                 await SaveScanStatusAsync(db, source.Id, "checked", cancellationToken);
             await matchingService.UpdateMatchesAsync(cancellationToken);

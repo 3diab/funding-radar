@@ -27,6 +27,7 @@ const scanStatuses: Record<string, string> = {
   checked: 'Automatisk kontroll slutförd',
   'needs-link': 'Ingen läsbar utlysningslista hittades. Prova en mer specifik länk.',
   unavailable: 'Källan kunde inte hämtas vid senaste försöket.',
+  degraded: 'Primärkällan svarade inte. Senaste kontrollen läste sidan som reservläsning.',
 };
 
 async function listSources(signal?: AbortSignal): Promise<FundingSource[]> {
