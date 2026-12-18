@@ -30,7 +30,7 @@ button {
   margin-inline: auto;
 }
 
-.hero {
+.portal-header {
   background: var(--fjord);
   color: var(--papper);
 }
@@ -43,7 +43,6 @@ button {
   gap: .25rem 1rem;
   min-height: 4.25rem;
   padding-block: .75rem;
-  border-bottom: 1px solid rgb(255 255 255 / 27%);
 }
 
 .company {
@@ -51,21 +50,18 @@ button {
   font-weight: 700;
 }
 
-.masthead-label {
-  color: var(--dis);
-  font-size: .875rem;
-  font-weight: 600;
+.masthead-brand {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .375rem 1rem;
 }
 
-.hero-content {
-  padding-block: clamp(2.5rem, 6vw, 5rem);
-}
-
-.hero h1 {
+.masthead-brand h1 {
   margin: 0;
-  font-size: clamp(2.75rem, 7vw, 5.25rem);
+  font-size: clamp(1.25rem, 3vw, 1.5rem);
   font-weight: 600;
-  line-height: 1.05;
+  line-height: 1.2;
 }
 
 .brand-dot {
@@ -75,12 +71,6 @@ button {
   margin-inline-start: .075em;
   border-radius: 50%;
   background: var(--signalorange);
-}
-
-.hero p {
-  margin: .875rem 0 0;
-  color: var(--dis);
-  font-size: clamp(1rem, 2vw, 1.25rem);
 }
 
 .inbox {

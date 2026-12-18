@@ -698,17 +698,20 @@ function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: bool
 
   return (
     <>
-      <header className="hero">
+      <header className="portal-header">
         <div className="shell">
           <div className="masthead">
-            <button type="button" className="company company-link" aria-label="3D Interactive, visa utlysningar"
-              onClick={showInbox}>
-              <span className="company-symbol">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/3di-logo-symbol-grafit.svg" alt="" width="34" height="23" />
-              </span>
-              3D Interactive
-            </button>
+            <div className="masthead-brand">
+              <button type="button" className="company company-link" aria-label="3D Interactive, visa utlysningar"
+                onClick={showInbox}>
+                <span className="company-symbol">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/3di-logo-symbol-grafit.svg" alt="" width="34" height="23" />
+                </span>
+                3D Interactive
+              </button>
+              <h1>Funding Radar<span className="brand-dot" aria-hidden="true" /></h1>
+            </div>
             <nav className="portal-nav" aria-label="Funding Radar">
               <button type="button" aria-current={tab === 'inbox' ? 'page' : undefined}
                 onClick={showInbox}>Calls</button>
@@ -725,10 +728,6 @@ function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: bool
                 </svg>
               </button>
             </nav>
-          </div>
-          <div className="hero-content">
-            <h1>Funding Radar<span className="brand-dot" aria-hidden="true" /></h1>
-            <p>Utlysningar inom forskning och innovation.</p>
           </div>
         </div>
       </header>
