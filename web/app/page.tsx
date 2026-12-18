@@ -29,6 +29,7 @@ interface Opportunity {
   coFundingRate: number | null;
   fundingNote: string | null;
   eligibility: string | null;
+  collaborationFacts: string | null;
   matchScore: number | null;
   reasonForMatch: string | null;
   status: string;
@@ -75,6 +76,34 @@ function workflowStatus(value: string): OpportunityStatus {
 function isNewlyFound(createdAt: string) {
   const age = Date.now() - new Date(createdAt).getTime();
   return age >= 0 && age < 7 * 24 * 60 * 60 * 1000;
+}
+
+function collaboration(facts: string | null): { format: string; detail?: string; source?: string } | null {
+  if (!facts) return null;
+  try {
+    return JSON.parse(facts);
+  } catch {
+    return null;
+  }
+}
+
+function CollaborationBadge({ facts }: { facts: string | null }) {
+  const info = collaboration(facts);
+  const label = info?.format === 'solo' ? 'Kan sökas ensam' : info?.format === 'partner' ? 'Partner krävs' : null;
+  if (!label || !info) return null;
+  return <span className={info.format === 'solo' ? 'collab-badge collab-solo' : 'collab-badge collab-partner'}>{label}</span>;
+}
+
+function CollaborationFacts({ facts }: { facts: string | null }) {
+  const info = collaboration(facts);
+  const label = info?.format === 'solo' ? 'Kan sökas ensam.' : info?.format === 'partner' ? 'Partner krävs.' : null;
+  if (!label || !info) return null;
+  return (
+    <p className="details-description">
+      <strong>{label}</strong>{info.detail ? ` ${info.detail}.` : ''}
+      {info.source && <> <a className="details-link" href={info.source} target="_blank" rel="noopener noreferrer">Källa ↗</a></>}
+    </p>
+  );
 }
 
 function Deadline({ value, withTime = false }: { value: string | null; withTime?: boolean }) {
@@ -271,6 +300,7 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
           </section>
           <section className="details-panel">
             <h3>Vem kan söka och vilka parter krävs?</h3>
+            <CollaborationFacts facts={opportunity.collaborationFacts} />
             <p className="details-description">{opportunity.eligibility || requirements?.eligibility ||
               (opportunity.requiresSignIn ? 'Logga in hos källan för att läsa de fullständiga ansökningsvillkoren.' : null) || (!isVinnovaData || requirementsDone
               ? 'Villkoren kunde inte hämtas till detaljvyn. Läs dem hos källan.'
@@ -370,6 +400,7 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort, select
                     </span>
                     <span aria-hidden="true" className="opportunity-arrow">→</span>
                   </button>
+                  <CollaborationBadge facts={opportunity.collaborationFacts} />
                 </th>
                 <td role="cell">
                   <span className="mobile-label" aria-hidden="true">Källa</span>

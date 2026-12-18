@@ -13,6 +13,8 @@ export function ManualCallDialog({ onCreated, onClose }: { onCreated: (id: numbe
   const [eligibility, setEligibility] = useState('');
   const [scope, setScope] = useState('');
   const [fundingNote, setFundingNote] = useState('');
+  const [collabFormat, setCollabFormat] = useState('');
+  const [collabDetail, setCollabDetail] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -59,6 +61,8 @@ export function ManualCallDialog({ onCreated, onClose }: { onCreated: (id: numbe
           eligibility: eligibility.trim() || undefined,
           scope: scope.trim() || undefined,
           fundingNote: fundingNote.trim() || undefined,
+          collaborationFormat: collabFormat || undefined,
+          collaborationDetail: collabDetail.trim() || undefined,
         }),
       });
       const result = await response.json().catch(() => null);
@@ -117,6 +121,18 @@ export function ManualCallDialog({ onCreated, onClose }: { onCreated: (id: numbe
         </label>
         <label>Budget och anslag
           <textarea rows={2} value={fundingNote} onChange={event => setFundingNote(event.target.value)} />
+        </label>
+        <label>Samverkanskrav
+          <span className="manual-call-collab">
+            <select value={collabFormat} onChange={event => setCollabFormat(event.target.value)}>
+              <option value="">Oklart</option>
+              <option value="solo">Kan sökas ensam</option>
+              <option value="partner">Partner krävs</option>
+            </select>
+            <input value={collabDetail} maxLength={500}
+              onChange={event => setCollabDetail(event.target.value)}
+              placeholder="t.ex. minst 2 oberoende organisationer från 2 länder" />
+          </span>
         </label>
         {!!message && <p className="manual-call-message" role="alert">{message}</p>}
         <div className="manual-call-actions">

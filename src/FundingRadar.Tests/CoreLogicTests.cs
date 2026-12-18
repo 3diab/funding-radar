@@ -218,3 +218,20 @@ public class ExactDeadlineTests
         Assert.Equal(trusted, result.HasValue);
     }
 }
+
+public class CollaborationLabelTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("{\"format\":\"other\"}")]
+    public void UnknownCollaborationFactsReadAsUnknown(string? facts)
+        => Assert.Equal("Samverkanskrav oklara", OpportunitiesController.CollaborationLabel(facts));
+
+    [Theory]
+    [InlineData("{\"format\":\"solo\"}", "Kan sökas ensam")]
+    [InlineData("{\"format\":\"partner\"}", "Partner krävs")]
+    public void StoredFormatBecomesTheBadgeLabel(string facts, string label)
+        => Assert.Equal(label, OpportunitiesController.CollaborationLabel(facts));
+}

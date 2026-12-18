@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FundingRadar.Infrastructure.Data;
@@ -146,6 +147,7 @@ public class OpportunitiesController : ControllerBase
             Eligibility = request.Eligibility?.Trim(),
             GrantScope = request.Scope?.Trim(),
             FundingNote = request.FundingNote?.Trim(),
+            CollaborationFacts = BuildCollaboration(request.CollaborationFormat, request.CollaborationDetail),
         };
         _db.Opportunities.Add(opportunity);
         await _db.SaveChangesAsync(cancellationToken);
@@ -155,8 +157,40 @@ public class OpportunitiesController : ControllerBase
 
     private static bool TooLong(string? value, int limit) => value is { } text && text.Length > limit;
 
+    private static string? BuildCollaboration(string? format, string? detail)
+    {
+        if (format is not ("solo" or "partner")) return null;
+        return JsonSerializer.Serialize(new
+        {
+            format,
+            detail = string.IsNullOrWhiteSpace(detail) ? null : detail.Trim(),
+        });
+    }
+
+    // Badge label for the inbox: the stored format, or an honest unknown.
+    internal static string CollaborationLabel(string? facts)
+    {
+        if (string.IsNullOrWhiteSpace(facts)) return "Samverkanskrav oklara";
+        try
+        {
+            using var json = JsonDocument.Parse(facts);
+            if (!json.RootElement.TryGetProperty("format", out var format)) return "Samverkanskrav oklara";
+            return format.GetString() switch
+            {
+                "solo" => "Kan sökas ensam",
+                "partner" => "Partner krävs",
+                _ => "Samverkanskrav oklara",
+            };
+        }
+        catch (JsonException)
+        {
+            return "Samverkanskrav oklara";
+        }
+    }
+
     public sealed record ManualCall(string? Url, string? Title, string? Description, string? Deadline,
-        string? Eligibility, string? Scope, string? FundingNote);
+        string? Eligibility, string? Scope, string? FundingNote, string? CollaborationFormat,
+        string? CollaborationDetail);
     public sealed record ManualUrl(string? Url);
 
     [HttpPost("refresh")]

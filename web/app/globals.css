@@ -1205,3 +1205,7 @@ time,
 }
 .manual-call-mode.active { background: var(--fjord); color: var(--papper); border-color: var(--fjord); }
 .manual-call-actions { display: flex; justify-content: flex-end; }
+.collab-badge { display: inline-block; margin-inline-start: 8px; padding: 1px 8px; border-radius: 999px; font-size: .8125rem; font-weight: 600; }
+.collab-solo { background: #e5f2e9; color: #23663c; }
+.collab-partner { background: #f7ecd9; color: #7a4d13; }
+.manual-call-collab { display: grid; grid-template-columns: minmax(9rem, 11rem) 1fr; gap: 8px; }

@@ -23,6 +23,7 @@ public class Opportunity
     public decimal? CoFundingRate { get; set; }
     public string? FundingNote { get; set; }
     public string? Eligibility { get; set; }
+    public string? CollaborationFacts { get; set; }
     public bool DeadlineDateOnly { get; set; }
     
     // AI & Matchning
