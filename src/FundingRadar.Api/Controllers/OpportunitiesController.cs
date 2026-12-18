@@ -2,11 +2,15 @@
 
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Security.Claims;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using FundingRadar.Infrastructure.Data;
 using FundingRadar.Core.Models;
@@ -153,6 +157,81 @@ public class OpportunitiesController : ControllerBase
         await _db.SaveChangesAsync(cancellationToken);
         await matching.UpdateMatchesAsync(cancellationToken);
         return CreatedAtAction(nameof(Get), new { id = opportunity.Id }, new { id = opportunity.Id });
+    }
+
+    [HttpGet("{id:long}/supplements")]
+    public async Task<IActionResult> GetSupplements(long id, CancellationToken cancellationToken)
+    {
+        if (!await _db.Opportunities.AnyAsync(o => o.Id == id, cancellationToken)) return NotFound();
+        return Ok(await _db.OpportunitySupplements.AsNoTracking().Where(s => s.OpportunityId == id)
+            .OrderBy(s => s.AddedAt)
+            .Select(s => new { s.Id, s.Text, s.SourceUrl, s.AddedBy, s.AddedAt }).ToListAsync(cancellationToken));
+    }
+
+    public sealed record SupplementUpdate(string? Text, string? SourceUrl);
+
+    [HttpPost("{id:long}/supplements")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(50L * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 50L * 1024 * 1024)]
+    public async Task<IActionResult> AddSupplement(long id, [FromForm] SupplementUpdate request,
+        IFormFile? file, CancellationToken cancellationToken)
+    {
+        if (!await _db.Opportunities.AnyAsync(o => o.Id == id, cancellationToken))
+            return NotFound(new { message = "Utlysningen finns inte längre." });
+        var text = request.Text?.Trim() ?? "";
+        if (file is { Length: > 0 })
+        {
+            var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
+            var extension = Path.GetExtension(name).ToLowerInvariant();
+            if (extension is not (".pdf" or ".docx" or ".txt"))
+                return BadRequest(new { message = "Välj en PDF-, Word- eller textfil." });
+            await using var stream = file.OpenReadStream();
+            var data = new byte[(int)file.Length];
+            await stream.ReadExactlyAsync(data.AsMemory(), cancellationToken);
+            try
+            {
+                text = extension == ".txt"
+                    ? new UTF8Encoding(false, true).GetString(data).Trim()
+                    : (await LibraryAttachmentText.ReadAsync(name, data, cancellationToken)).Trim();
+            }
+            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+            {
+                return UnprocessableEntity(new { message = $"Texten i ”{name}” kunde inte läsas." });
+            }
+        }
+        if (text.Length is 0 or > 200_000)
+            return BadRequest(new { message = "Klistra in text eller välj en fil. Högst 200 000 tecken." });
+        var supplement = new OpportunitySupplement
+        {
+            OpportunityId = id,
+            Text = text,
+            SourceUrl = string.IsNullOrWhiteSpace(request.SourceUrl) ? null : request.SourceUrl.Trim(),
+            AddedBy = User.FindFirst(ClaimTypes.Email)?.Value ?? "okänd",
+        };
+        _db.OpportunitySupplements.Add(supplement);
+        _db.AuditLogs.Add(new AuditEntry
+        {
+            At = DateTime.UtcNow, Email = supplement.AddedBy, Action = "Lägg till underlag",
+            Detail = $"Utlysning {id}, {text.Length} tecken",
+        });
+        await _db.SaveChangesAsync(cancellationToken);
+        return CreatedAtAction(nameof(GetSupplements), new { id }, new { supplement.Id });
+    }
+
+    [HttpDelete("{id:long}/supplements/{supplementId:long}")]
+    public async Task<IActionResult> RemoveSupplement(long id, long supplementId, CancellationToken cancellationToken)
+    {
+        var removed = await _db.OpportunitySupplements
+            .Where(s => s.Id == supplementId && s.OpportunityId == id).ExecuteDeleteAsync(cancellationToken);
+        if (removed == 0) return NotFound();
+        _db.AuditLogs.Add(new AuditEntry
+        {
+            At = DateTime.UtcNow, Email = User.FindFirst(ClaimTypes.Email)?.Value ?? "okänd",
+            Action = "Ta bort underlag", Detail = $"Utlysning {id}, underlag {supplementId}",
+        });
+        await _db.SaveChangesAsync(cancellationToken);
+        return NoContent();
     }
 
     private static bool TooLong(string? value, int limit) => value is { } text && text.Length > limit;

@@ -22,7 +22,8 @@ internal sealed record ProposalCallSnapshot(string Title, string SourceName, str
             'FundingNote', NULLIF(o."FundingNote", ''), 'TotalBudget', o."TotalBudget",
             'GrantMaximum', o."GrantAmount", 'GrantMinimum', o."GrantMinimum",
             'Currency', o."GrantCurrency", 'GrantIsEstimate', o."GrantIsEstimate",
-            'FundingRatePercent', o."FundingRate", 'CoFundingRatePercent', o."CoFundingRate"))
+            'FundingRatePercent', o."FundingRate", 'CoFundingRatePercent', o."CoFundingRate",
+            'Supplements', (SELECT jsonb_agg(jsonb_build_object('AddedBy', s."AddedBy", 'AddedAt', s."AddedAt", 'Text', left(s."Text", 2000)) ORDER BY s."AddedAt") FROM "OpportunitySupplements" s WHERE s."OpportunityId" = o."Id"))
         """;
 
     internal static async Task<ProposalCallSnapshot?> ReadAsync(AppDbContext db, long id, CancellationToken token) =>

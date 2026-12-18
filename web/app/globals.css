@@ -1209,3 +1209,15 @@ time,
 .collab-solo { background: #e5f2e9; color: #23663c; }
 .collab-partner { background: #f7ecd9; color: #7a4d13; }
 .manual-call-collab { display: grid; grid-template-columns: minmax(9rem, 11rem) 1fr; gap: 8px; }
+.proposal-supplements { list-style: none; margin: 0; padding: 0; }
+.proposal-supplements li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--linje, #dde7e6); }
+.proposal-supplements li > div { flex: 1; min-width: 0; }
+.proposal-supplements li span { display: block; color: var(--dis, #5e5b55); font-size: .8125rem; }
+.proposal-supplements li p { margin: 4px 0 0; white-space: pre-wrap; }
+.supplement-form { display: grid; gap: 8px; margin-top: 12px; }
+.supplement-form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.supplement-form-row input[type="url"] { flex: 1; min-width: 12rem; }
+.details-supplements { list-style: none; margin: 10px 0 0; padding: 0; }
+.details-supplements li { padding: 8px 0; border-top: 1px solid var(--linje, #dde7e6); }
+.details-supplements li span { color: var(--dis, #5e5b55); font-size: .8125rem; }
+.details-supplements li p { margin: 4px 0 0; white-space: pre-wrap; }

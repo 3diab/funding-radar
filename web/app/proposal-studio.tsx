@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import { CompanyLibrary } from './company-library';
 import { emptyProposalChat, ProposalAssistant, type ChatReply, type ChatTurn, type ProposalChat } from './proposal-assistant';
 import { ProposalDraftEditor, type ProposalDraftEditorHandle } from './proposal-draft-editor';
@@ -59,7 +60,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [chats, setChats] = useState<Record<number, ProposalChat>>({});
   const [view, setView] = useState<'workspace' | 'proposals' | 'library'>('workspace');
-  const [pane, setPane] = useState<'chat' | 'draft' | 'notes'>('chat');
+  const [pane, setPane] = useState<'chat' | 'draft' | 'notes' | 'supplements'>('chat');
   const draftEditor = useRef<ProposalDraftEditorHandle>(null);
   const [saved, setSaved] = useState<SavedProposal[]>([]);
   const [listError, setListError] = useState(false);
@@ -350,6 +351,8 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
               onClick={() => setPane('draft')}>Utkast</button>
             <button type="button" className="proposal-action" aria-pressed={pane === 'notes'}
               onClick={() => setPane('notes')}>Arbetsanteckningar</button>
+            <button type="button" className="proposal-action" aria-pressed={pane === 'supplements'}
+              onClick={() => setPane('supplements')}>Underlag</button>
           </nav>
         </header>
         {loadError === call.id && <p className="proposal-load" role="alert">
@@ -430,6 +433,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
               <ProposalText text={draft.notes} />
             </> : <p>Anteckningarna visas här när assistenten har arbetat med förslaget.</p>}
           </section>
+          <Supplements key={call.id} callId={call.id} hidden={pane !== 'supplements'} />
         </>}
       </section>}
       {!showWorkspace && view !== 'library' && <section className="proposal-list">
@@ -461,5 +465,101 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
         {removeMessage && <p role="status">{removeMessage}</p>}
       </section>}
     </main>
+  );
+}
+
+type Supplement = { id: number; text: string; sourceUrl: string | null; addedBy: string; addedAt: string };
+
+// User-supplied material for the call. Separate rows on the server, so neither
+// a discovery refresh nor a source edit can overwrite what the team added here.
+function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
+  const [items, setItems] = useState<Supplement[] | null>(null);
+  const [text, setText] = useState('');
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/opportunities/${callId}/supplements`, { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        if (response.ok) setItems(await response.json() as Supplement[]);
+        else setError('Underlagen kunde inte hämtas.');
+      })
+      .catch(() => { /* aborted or offline: keep the empty list */ });
+    return () => controller.abort();
+  }, [callId]);
+
+  async function reload() {
+    const response = await fetch(`/api/opportunities/${callId}/supplements`, { cache: 'no-store' });
+    if (response.ok) setItems(await response.json() as Supplement[]);
+  }
+
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError('');
+    try {
+      const body = new FormData();
+      body.set('text', text);
+      body.set('sourceUrl', sourceUrl);
+      if (file) body.set('file', file);
+      const response = await fetch(`/api/opportunities/${callId}/supplements`, { method: 'POST', body });
+      if (!response.ok) {
+        setError((await response.json() as { message?: string }).message ?? 'Underlaget kunde inte sparas.');
+        return;
+      }
+      setText('');
+      setSourceUrl('');
+      setFile(null);
+      await reload();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function remove(item: Supplement) {
+    const response = await fetch(`/api/opportunities/${callId}/supplements/${item.id}`, { method: 'DELETE' });
+    if (response.ok) setItems(current => current?.filter(row => row.id !== item.id) ?? null);
+  }
+
+  return (
+    <section className="proposal-document" hidden={hidden} aria-label="Underlag från dig">
+      <div className="proposal-document-bar">
+        <h3>Underlag från dig</h3>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {items === null ? <p className="proposal-load" role="status">Hämtar underlag…</p> : <>
+        {items.length > 0 && <ul className="proposal-supplements">
+          {items.map(item => (
+            <li key={item.id}>
+              <div>
+                <span>{item.addedBy} · {new Date(item.addedAt).toLocaleString('sv-SE', {
+                  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm',
+                })}</span>
+                {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer">Källa ↗</a>}
+                <p>{item.text.length > 300 ? `${item.text.slice(0, 300)}…` : item.text}</p>
+              </div>
+              <button type="button" className="proposal-action" onClick={() => void remove(item)}>Ta bort</button>
+            </li>
+          ))}
+        </ul>}
+        {items.length === 0 && <p>Inget underlag ännu. Det du lägger till här når assistenten och påverkas
+          inte av kommande söksvep.</p>}
+      </>}
+      <form className="supplement-form" onSubmit={add}>
+        <textarea rows={3} value={text} onChange={event => setText(event.target.value)}
+          placeholder="Klistra in text från utlysningen, handledningen eller mejlen…" />
+        <div className="supplement-form-row">
+          <input type="url" value={sourceUrl} onChange={event => setSourceUrl(event.target.value)}
+            placeholder="Källans URL (valfritt)" />
+          <input type="file" accept=".pdf,.docx,.txt" onChange={event => setFile(event.target.files?.[0] ?? null)} />
+          <button type="submit" className="proposal-action" disabled={pending || (!text.trim() && !file)}>
+            {pending ? 'Sparar…' : 'Lägg till'}
+          </button>
+        </div>
+      </form>
+    </section>
   );
 }
