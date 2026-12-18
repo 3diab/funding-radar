@@ -6,8 +6,9 @@ import QRCode from 'qrcode';
 
 type Session = { accessToken: string; secret?: string; otpauth?: string };
 
-export function AccessGate({ children }: { children: (lock: () => void) => ReactNode }) {
+export function AccessGate({ children }: { children: (lock: () => void, guestsEnabled: boolean) => ReactNode }) {
   const [access, setAccess] = useState<'loading' | 'locked' | 'open'>('loading');
+  const [guestsEnabled, setGuestsEnabled] = useState(false);
   const [step, setStep] = useState<'credentials' | 'totp' | 'enroll'>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,6 +21,7 @@ export function AccessGate({ children }: { children: (lock: () => void) => React
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/access', { cache: 'no-store', signal: controller.signal }).then(response => {
+      setGuestsEnabled(response.headers.get('X-FundingRadar-Guests') === 'true');
       setAccess(response.ok ? 'open' : 'locked');
     }).catch(() => {
       if (!controller.signal.aborted) setAccess('locked');
@@ -78,6 +80,7 @@ export function AccessGate({ children }: { children: (lock: () => void) => React
         setCode('');
         setSession(null);
         setStep('credentials');
+        setGuestsEnabled(response.headers.get('X-FundingRadar-Guests') === 'true');
         setAccess('open');
       } else {
         setMessage(await failureMessage(response));
@@ -105,7 +108,7 @@ export function AccessGate({ children }: { children: (lock: () => void) => React
     }
   }
 
-  if (access === 'open') return <>{children(lock)}{message && <p role="alert" className="shell">{message}</p>}</>;
+  if (access === 'open') return <>{children(lock, guestsEnabled)}{message && <p role="alert" className="shell">{message}</p>}</>;
 
   return (
     <main className="access-page">

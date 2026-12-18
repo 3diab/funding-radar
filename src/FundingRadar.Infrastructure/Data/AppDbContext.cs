@@ -19,6 +19,7 @@ public class AppDbContext : DbContext
     public DbSet<AppUser> AppUsers { get; set; }
     public DbSet<GuestAccount> GuestAccounts { get; set; }
     public DbSet<GuestChallenge> GuestChallenges { get; set; }
+    public DbSet<GuestDraft> GuestDrafts { get; set; }
     public DbSet<AuditEntry> AuditLogs { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -38,6 +39,9 @@ public class AppDbContext : DbContext
         challenge.HasIndex(item => item.TokenHash).IsUnique();
         challenge.HasIndex(item => new { item.Email, item.CreatedAt });
         challenge.HasIndex(item => new { item.InvitedBy, item.CreatedAt });
+        var guestDraft = modelBuilder.Entity<GuestDraft>().ToTable("GuestDrafts", "guest");
+        guestDraft.HasKey(item => new { item.GuestId, item.OpportunityId });
+        guestDraft.HasOne<GuestAccount>().WithMany().HasForeignKey(item => item.GuestId).OnDelete(DeleteBehavior.Restrict);
         var delivery = modelBuilder.Entity<DigestDelivery>();
         delivery.HasKey(row => new { row.RecipientId, row.WeekEnd });
         delivery.HasOne<DigestRecipient>().WithMany().HasForeignKey(row => row.RecipientId);

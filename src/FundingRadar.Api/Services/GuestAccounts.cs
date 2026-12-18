@@ -92,6 +92,17 @@ public sealed class GuestAccounts(AppDbContext db)
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_GuestChallenges_TokenHash" ON guest."GuestChallenges" ("TokenHash");
             CREATE INDEX IF NOT EXISTS "IX_GuestChallenges_Email_CreatedAt" ON guest."GuestChallenges" ("Email", "CreatedAt");
             CREATE INDEX IF NOT EXISTS "IX_GuestChallenges_InvitedBy_CreatedAt" ON guest."GuestChallenges" ("InvitedBy", "CreatedAt");
+            CREATE TABLE IF NOT EXISTS guest."GuestDrafts" (
+                "GuestId" bigint NOT NULL REFERENCES guest."GuestAccounts" ("Id") ON DELETE RESTRICT,
+                "OpportunityId" bigint NOT NULL,
+                "Title" text NOT NULL,
+                "SourceName" text NOT NULL,
+                "SourceUrl" text NOT NULL,
+                "Content" text NOT NULL,
+                "Version" integer NOT NULL,
+                "UpdatedAt" timestamptz NOT NULL,
+                PRIMARY KEY ("GuestId", "OpportunityId")
+            );
             """, token);
 }
 

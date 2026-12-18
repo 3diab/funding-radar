@@ -461,7 +461,7 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort, select
 }
 
 export default function Home() {
-  return <AccessGate>{lock => <Portal lock={lock} />}</AccessGate>;
+  return <AccessGate>{(lock, guestsEnabled) => <Portal lock={lock} guestsEnabled={guestsEnabled} />}</AccessGate>;
 }
 
 function sortOpportunities(items: Opportunity[], key: string, dir: 'asc' | 'desc'): Opportunity[] {
@@ -549,7 +549,7 @@ function InboxMultiSelect<T extends string>({ label, groupLabel, options, select
   );
 }
 
-function Portal({ lock }: { lock: () => void }) {
+function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: boolean }) {
   const [tab, setTab] = useState<'inbox' | 'sources' | 'digest' | 'proposals' | 'guests'>('inbox');
   const [proposalCallId, setProposalCallId] = useState<number | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
@@ -720,8 +720,8 @@ function Portal({ lock }: { lock: () => void }) {
                 onClick={() => setTab('digest')}>Veckomejl</button>
               <button type="button" aria-current={tab === 'sources' ? 'page' : undefined}
                 onClick={() => setTab('sources')}>Källor</button>
-              <button type="button" aria-current={tab === 'guests' ? 'page' : undefined}
-                onClick={() => setTab('guests')}>Gäster</button>
+              {guestsEnabled && <button type="button" aria-current={tab === 'guests' ? 'page' : undefined}
+                onClick={() => setTab('guests')}>Gäster</button>}
               <button type="button" onClick={lock} aria-label="Lås Funding Radar" title="Lås Funding Radar">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
@@ -741,7 +741,7 @@ function Portal({ lock }: { lock: () => void }) {
 
       {tab === 'sources' && <Sources onKeywordsChanged={retry} />}
       {tab === 'digest' && <Digest />}
-      {tab === 'guests' && <GuestInvitations />}
+      {tab === 'guests' && guestsEnabled && <GuestInvitations />}
       <ProposalStudio opportunities={opportunities} selectedId={proposalCallId} onSelect={setProposalCallId}
         onOpenInbox={showInbox} hidden={tab !== 'proposals'} />
       <main className="shell inbox" hidden={tab !== 'inbox'}>

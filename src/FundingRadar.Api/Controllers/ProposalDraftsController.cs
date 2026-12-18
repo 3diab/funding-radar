@@ -22,7 +22,7 @@ namespace FundingRadar.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class ProposalDraftsController(AppDbContext db) : ControllerBase
 {
-    private const int DraftContentLimit = 2_000_000;
+    internal const int DraftContentLimit = 2_000_000;
     private const int HistoryKeep = 8;
     private static readonly JsonSerializerOptions HistoryJson = new(JsonSerializerDefaults.Web);
 

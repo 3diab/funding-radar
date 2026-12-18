@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
+using FundingRadar.Api.Authentication;
 using FundingRadar.Api.Services;
 using FundingRadar.Core.Models;
 using FundingRadar.Infrastructure.Data;
@@ -24,7 +25,11 @@ namespace FundingRadar.Api.Controllers;
 public class AccessController(AppDbContext db, SupabaseIdentity auth, IConfiguration configuration) : ControllerBase
 {
     [HttpGet]
-    public IActionResult Status() => NoContent();
+    public IActionResult Status()
+    {
+        Response.Headers[GuestPilot.HeaderName] = GuestPilot.Enabled(configuration) ? "true" : "false";
+        return NoContent();
+    }
 
     /// <summary>
     /// Step 1: email + password against the shared PVT Supabase Auth project. Returns
@@ -133,7 +138,7 @@ public class AccessController(AppDbContext db, SupabaseIdentity auth, IConfigura
         // for the addresses listed in the AdminEmails server configuration.
         if (IsAdmin(user.Email)) claims.Add(new Claim(ClaimTypes.Role, "admin"));
         await HttpContext.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(claims, scheme)));
-        return NoContent();
+        return Status();
     }
 
     private bool IsAdmin(string email) =>

@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -27,6 +28,7 @@ public class GuestAccessTests
     {
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Guests:Enabled"] = "true" });
         builder.Services.AddControllers().AddApplicationPart(typeof(GuestController).Assembly);
         builder.Services.AddSingleton<IDataProtectionProvider, EphemeralDataProtectionProvider>();
         builder.Services.AddSingleton<SupabaseIdentity>();
@@ -35,6 +37,7 @@ public class GuestAccessTests
         builder.Services.PostConfigure<CookieAuthenticationOptions>(FundingRadarAuthentication.GuestScheme,
             options => options.Events.OnValidatePrincipal = _ => Task.CompletedTask);
         await using var app = builder.Build();
+        app.UseGuestPilot();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers().RequireAuthorization();
@@ -55,6 +58,12 @@ public class GuestAccessTests
         await Expect(HttpMethod.Get, "/api/guest", HttpStatusCode.NoContent, guest);
         await Expect(HttpMethod.Get, "/api/guest", HttpStatusCode.NoContent, both);
         await Expect(HttpMethod.Get, "/api/guest/opportunities", HttpStatusCode.Unauthorized, company);
+        await Expect(HttpMethod.Get, "/api/guest/drafts", HttpStatusCode.Unauthorized, company);
+        await Expect(HttpMethod.Put, "/api/guest/drafts/1", HttpStatusCode.Unauthorized, company);
+        using (var emptyDraft = await Send(HttpMethod.Put, "/api/guest/drafts/1", guest, """{"content":" ","version":0}"""))
+            Assert.Equal(HttpStatusCode.BadRequest, emptyDraft.StatusCode);
+        using (var invalidText = await Send(HttpMethod.Put, "/api/guest/drafts/1", guest, """{"content":"\u0000","version":1}"""))
+            Assert.Equal(HttpStatusCode.BadRequest, invalidText.StatusCode);
         await Expect(HttpMethod.Get, "/api/access", HttpStatusCode.Unauthorized);
         await Expect(HttpMethod.Get, "/api/access", HttpStatusCode.Unauthorized, guest);
         await Expect(HttpMethod.Get, "/api/access", HttpStatusCode.NoContent, company);
@@ -84,6 +93,15 @@ public class GuestAccessTests
         Assert.True(guestOptions.Cookie.HttpOnly);
         Assert.False(guestOptions.SlidingExpiration);
 
+        app.Configuration["Guests:Enabled"] = "false";
+        await Expect(HttpMethod.Get, "/api/guest", HttpStatusCode.NotFound, both);
+        await Expect(HttpMethod.Get, "/api/guest/drafts", HttpStatusCode.NotFound, guest);
+        await Expect(HttpMethod.Post, "/api/guest/auth/accept", HttpStatusCode.NotFound);
+        await Expect(HttpMethod.Post, "/api/guest-invitations", HttpStatusCode.NotFound, company);
+        using var companyStatus = await Send(HttpMethod.Get, "/api/access", company);
+        Assert.Equal(HttpStatusCode.NoContent, companyStatus.StatusCode);
+        Assert.Equal("false", Assert.Single(companyStatus.Headers.GetValues(GuestPilot.HeaderName)));
+
         string Ticket(string scheme, Claim claim)
         {
             var options = cookies.Get(scheme);
@@ -99,11 +117,12 @@ public class GuestAccessTests
             Assert.Equal(status, response.StatusCode);
         }
 
-        async Task<HttpResponseMessage> Send(HttpMethod method, string path, string? cookie)
+        async Task<HttpResponseMessage> Send(HttpMethod method, string path, string? cookie, string body = "{}")
         {
             using var request = new HttpRequestMessage(method, path);
             if (cookie != null) request.Headers.Add("Cookie", cookie);
-            if (method == HttpMethod.Post) request.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            if (method == HttpMethod.Post || method == HttpMethod.Put)
+                request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
             return await client.SendAsync(request);
         }
     }

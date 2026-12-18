@@ -6,8 +6,7 @@ import { CompanyLibrary } from './company-library';
 import { emptyProposalChat, ProposalAssistant, type ChatReply, type ChatTurn, type ProposalChat } from './proposal-assistant';
 import { ProposalDraftEditor, type ProposalDraftEditorHandle } from './proposal-draft-editor';
 import { draftContentLimit, storeDraftHtml } from './proposal-draft-format';
-import { draftHtmlToDocx } from './proposal-draft-docx';
-import { draftHtmlToPdf } from './proposal-draft-pdf';
+import { downloadProposal } from './proposal-draft-download';
 import { ProposalText } from './proposal-text';
 
 interface ProposalCall {
@@ -289,24 +288,8 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   function download(kind: 'pdf' | 'docx' = 'pdf') {
     if (!call) return;
     const html = draftEditor.current?.getHtml() ?? '';
-    if (kind === 'pdf') {
-      void draftHtmlToPdf(call.title, call.sourceName, html)
-        .then(file => saveBlob(file, `ovningsutkast-${call.id}.pdf`))
-        .catch(() => setExportError('Kunde inte skapa PDF-filen.'));
-      return;
-    }
-    void draftHtmlToDocx(call.title, call.sourceName, html)
-      .then(file => saveBlob(file, `ovningsutkast-${call.id}.docx`))
-      .catch(() => setExportError('Kunde inte skapa .docx-filen.'));
-  }
-
-  function saveBlob(file: Blob, name: string) {
-    const url = URL.createObjectURL(file);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void downloadProposal(kind, call.title, call.sourceName, call.id, html)
+      .catch(() => setExportError(kind === 'pdf' ? 'Kunde inte skapa PDF-filen.' : 'Kunde inte skapa .docx-filen.'));
   }
 
   const showWorkspace = view === 'workspace' && call !== undefined;

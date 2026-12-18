@@ -223,6 +223,7 @@ app.Use(async (context, next) =>
         context.Response.Headers.CacheControl = "no-store";
     await next();
 });
+app.UseGuestPilot();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
