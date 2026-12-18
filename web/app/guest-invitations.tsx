@@ -56,8 +56,8 @@ export function GuestInvitations() {
   }
 
   return (
-    <main className="shell inbox">
-      <h2>Gäster</h2>
+    <section aria-labelledby="admin-guests-heading">
+      <div className="section-heading"><h3 id="admin-guests-heading">Gäster</h3></div>
       <form onSubmit={invite}>
         <label htmlFor="invite-email">Gästens e-postadress</label>{' '}
         <input id="invite-email" type="email" required maxLength={256}
@@ -67,7 +67,7 @@ export function GuestInvitations() {
       {message && <p role="status">{message}</p>}
       {data && (
         <>
-          <h3>Pågående inbjudningar</h3>
+          <h4>Pågående inbjudningar</h4>
           {data.invitations.length ? <ul>{data.invitations.map(invite => (
             <li key={invite.id}>
               {invite.email} · Gäller till <Deadline value={invite.expiresAt} withTime />{' '}
@@ -75,7 +75,7 @@ export function GuestInvitations() {
                 `/${invite.id}`, 'DELETE', 'Inbjudan avbröts.')}>Avbryt inbjudan</button>
             </li>
           ))}</ul> : <p>Inga pågående inbjudningar.</p>}
-          <h3>Gästkonton</h3>
+          <h4>Gästkonton</h4>
           {data.guests.length ? <ul>{data.guests.map(guest => (
             <li key={guest.id}>
               {guest.email}{' '}
@@ -89,6 +89,6 @@ export function GuestInvitations() {
           ))}</ul> : <p>Inga gästkonton.</p>}
         </>
       )}
-    </main>
+    </section>
   );
 }

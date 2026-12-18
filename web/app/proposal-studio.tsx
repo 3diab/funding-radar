@@ -423,7 +423,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
       {!showWorkspace && view !== 'library' && <section className="proposal-list">
         <div className="proposal-document-bar">
           <h3>Alla förslag</h3>
-          <button type="button" className="proposal-action" onClick={onOpenInbox}>Välj utlysning i inkorgen</button>
+          <button type="button" className="proposal-action" onClick={onOpenInbox}>Välj utlysning</button>
         </div>
         {listError && <p role="alert">Sparade förslag kunde inte hämtas.</p>}
         {!listError && saved.length === 0 && <p>Inga förslag sparade ännu.</p>}

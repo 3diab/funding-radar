@@ -68,8 +68,8 @@ export function Digest() {
   }
 
   return (
-    <main className="shell inbox">
-      <div className="section-heading"><h2>Veckomejl</h2></div>
+    <section aria-labelledby="admin-digest-heading">
+      <div className="section-heading"><h3 id="admin-digest-heading">Veckomejl</h3></div>
       <p>Nya utlysningar sammanfattas varje söndag kl. 20.00 svensk tid.</p>
       {settings && (settings.configured
         ? <p>Nästa utskick: {new Intl.DateTimeFormat('sv-SE', {
@@ -100,6 +100,6 @@ export function Digest() {
           ))}
         </ul>
       )}
-    </main>
+    </section>
   );
 }

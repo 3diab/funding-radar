@@ -546,7 +546,9 @@ function InboxMultiSelect<T extends string>({ label, groupLabel, options, select
 }
 
 function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: boolean }) {
-  const [tab, setTab] = useState<'inbox' | 'sources' | 'digest' | 'proposals' | 'guests'>('inbox');
+  const [tab, setTab] = useState<'inbox' | 'admin' | 'proposals'>('inbox');
+  const [adminTab, setAdminTab] = useState<'digest' | 'sources' | 'guests'>('digest');
+  const adminSection = adminTab === 'guests' && !guestsEnabled ? 'digest' : adminTab;
   const [proposalCallId, setProposalCallId] = useState<number | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState(false);
@@ -680,12 +682,12 @@ function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: bool
       setOpportunities(await fetchOpportunities());
       setError(false);
       if (liveImportSucceeded && failedSources?.length) {
-        setRefreshMessage(`Inkorgen har uppdaterats. Ofullständig hämtning från ${failedSources.join(', ')}.`);
+        setRefreshMessage(`Utlysningarna har uppdaterats. Ofullständig hämtning från ${failedSources.join(', ')}.`);
       } else {
         setRefreshMessage(liveImportSucceeded
-          ? 'Sökningen är klar. Inkorgen har uppdaterats.'
+          ? 'Sökningen är klar. Utlysningarna har uppdaterats.'
           : failedSources?.length === 0 ? 'Inga automatiska källor är aktiva.'
-            : 'Ny data kunde inte hämtas. Inkorgen visar de sparade utlysningarna.');
+            : 'Ny data kunde inte hämtas. De sparade utlysningarna visas.');
       }
     } catch {
       setRefreshMessage('Uppdateringen kunde inte slutföras. Försök igen.');
@@ -699,7 +701,7 @@ function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: bool
       <header className="hero">
         <div className="shell">
           <div className="masthead">
-            <button type="button" className="company company-link" aria-label="3D Interactive, gå till inkorgen"
+            <button type="button" className="company company-link" aria-label="3D Interactive, visa utlysningar"
               onClick={showInbox}>
               <span className="company-symbol">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -709,15 +711,11 @@ function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: bool
             </button>
             <nav className="portal-nav" aria-label="Funding Radar">
               <button type="button" aria-current={tab === 'inbox' ? 'page' : undefined}
-                onClick={showInbox}>Inkorg</button>
+                onClick={showInbox}>Calls</button>
               <button type="button" aria-current={tab === 'proposals' ? 'page' : undefined}
                 onClick={() => setTab('proposals')}>Förslagsverkstad</button>
-              <button type="button" aria-current={tab === 'digest' ? 'page' : undefined}
-                onClick={() => setTab('digest')}>Veckomejl</button>
-              <button type="button" aria-current={tab === 'sources' ? 'page' : undefined}
-                onClick={() => setTab('sources')}>Källor</button>
-              {guestsEnabled && <button type="button" aria-current={tab === 'guests' ? 'page' : undefined}
-                onClick={() => setTab('guests')}>Gäster</button>}
+              <button type="button" aria-current={tab === 'admin' ? 'page' : undefined}
+                onClick={() => setTab('admin')}>Admin</button>
               <button type="button" onClick={lock} aria-label="Lås Funding Radar" title="Lås Funding Radar">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
@@ -735,57 +733,74 @@ function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: bool
         </div>
       </header>
 
-      {tab === 'sources' && <Sources onKeywordsChanged={retry} />}
-      {tab === 'digest' && <Digest />}
-      {tab === 'guests' && guestsEnabled && <GuestInvitations />}
+      {tab === 'admin' && <main className="shell inbox admin-panel" aria-labelledby="admin-title">
+        <div className="section-heading"><h2 id="admin-title">Admin</h2></div>
+        <nav className="admin-nav" aria-label="Administrationsvyer">
+          <button type="button" className="refresh-button" aria-pressed={adminSection === 'digest'}
+            onClick={() => setAdminTab('digest')}>Veckomejl</button>
+          <button type="button" className="refresh-button" aria-pressed={adminSection === 'sources'}
+            onClick={() => setAdminTab('sources')}>Källor</button>
+          {guestsEnabled && <button type="button" className="refresh-button" aria-pressed={adminSection === 'guests'}
+            onClick={() => setAdminTab('guests')}>Gäster</button>}
+        </nav>
+        {adminSection === 'digest' && <Digest />}
+        {adminSection === 'sources' && <Sources onKeywordsChanged={retry} />}
+        {adminSection === 'guests' && <GuestInvitations />}
+      </main>}
       <ProposalStudio opportunities={opportunities} selectedId={proposalCallId} onSelect={setProposalCallId}
         onOpenInbox={showInbox} hidden={tab !== 'proposals'} />
       <main className="shell inbox" hidden={tab !== 'inbox'}>
         <section aria-labelledby="inbox-title">
-          <div className="section-heading">
-            <h2 id="inbox-title">Inkorg</h2>
-            <div className="inbox-actions">
-              <input className="inbox-search" type="search" value={query} placeholder="Sök i inkorgen…"
-                aria-label="Sök i inkorgen" onChange={event => setQuery(event.target.value)} />
-              {opportunities && (
-                <span className="count">
-                  {visible.length} {visible.length === 1 ? 'utlysning' : 'utlysningar'}
-                </span>
-              )}
-              {programmes.length > 0 && (
-                <InboxMultiSelect label="Program och källor" groupLabel="Program och källor att visa"
-                  options={programmes.map(value => ({ value, label: value }))}
-                  selected={selectedProgrammes ?? programmes}
-                  onChange={selection => setSelectedProgrammes(selection.length === programmes.length ? null : selection)} />
-              )}
-              {opportunities && opportunities.length > 0 && (
-                <InboxMultiSelect label="Matchning" groupLabel="Matchningsintervall att visa"
-                  options={matchRanges} selected={selectedMatchRanges} onChange={setSelectedMatchRanges} />
-              )}
-              {opportunities && opportunities.length > 0 && (
-                <InboxMultiSelect label="Status" groupLabel="Statusar att visa"
-                  options={statusOptions.map(value => ({ value, label: statuses[value] }))}
-                  selected={visibleStatuses} onChange={setVisibleStatuses} />
-              )}
-              <button type="button" className="refresh-button" onClick={() => {
-                setSelectedProgrammes(null);
-                setVisibleStatuses(statusOptions);
-                setSelectedMatchRanges(matchRanges.map(range => range.value));
-              }}>
-                Återställ filter
-              </button>
-              <button type="button" className="refresh-button" onClick={() => setAddingCall(true)}>
-                + Lägg till utlysning
-              </button>
-              <button type="button" className="refresh-button" onClick={refresh}
-                disabled={refreshing || (!opportunities && !error)}>
-                <span aria-hidden="true">↻</span> {refreshing ? 'Söker…' : 'Uppdatera'}
-              </button>
-              {opportunities && opportunities.length > 0 && (
-                <button type="button" className="refresh-button" onClick={exportCsv} disabled={visible.length === 0}>
-                  Exportera CSV
+          <div className="calls-toolbar">
+            <div className="calls-toolbar-heading">
+              <div className="calls-title">
+                <h2 id="inbox-title">Calls</h2>
+                {opportunities && (
+                  <span className="count">
+                    {visible.length} {visible.length === 1 ? 'utlysning' : 'utlysningar'}
+                  </span>
+                )}
+              </div>
+              <input className="inbox-search" type="search" value={query} placeholder="Sök bland utlysningar…"
+                aria-label="Sök bland utlysningar" onChange={event => setQuery(event.target.value)} />
+            </div>
+            <div className="calls-toolbar-controls">
+              <div className="calls-filters" role="group" aria-label="Filter">
+                {programmes.length > 0 && (
+                  <InboxMultiSelect label="Program och källor" groupLabel="Program och källor att visa"
+                    options={programmes.map(value => ({ value, label: value }))}
+                    selected={selectedProgrammes ?? programmes}
+                    onChange={selection => setSelectedProgrammes(selection.length === programmes.length ? null : selection)} />
+                )}
+                {opportunities && opportunities.length > 0 && <>
+                  <InboxMultiSelect label="Matchning" groupLabel="Matchningsintervall att visa"
+                    options={matchRanges} selected={selectedMatchRanges} onChange={setSelectedMatchRanges} />
+                  <InboxMultiSelect label="Status" groupLabel="Statusar att visa"
+                    options={statusOptions.map(value => ({ value, label: statuses[value] }))}
+                    selected={visibleStatuses} onChange={setVisibleStatuses} />
+                </>}
+                <button type="button" className="refresh-button calls-reset" onClick={() => {
+                  setSelectedProgrammes(null);
+                  setVisibleStatuses(statusOptions);
+                  setSelectedMatchRanges(matchRanges.map(range => range.value));
+                }}>
+                  Återställ filter
                 </button>
-              )}
+              </div>
+              <div className="calls-actions" role="group" aria-label="Åtgärder">
+                <button type="button" className="refresh-button" onClick={refresh}
+                  disabled={refreshing || (!opportunities && !error)}>
+                  <span aria-hidden="true">↻</span> {refreshing ? 'Söker…' : 'Uppdatera'}
+                </button>
+                {opportunities && opportunities.length > 0 && (
+                  <button type="button" className="refresh-button" onClick={exportCsv} disabled={visible.length === 0}>
+                    Exportera CSV
+                  </button>
+                )}
+                <button type="button" className="refresh-button calls-add" onClick={() => setAddingCall(true)}>
+                  + Lägg till utlysning
+                </button>
+              </div>
             </div>
           </div>
           <div className="refresh-message" role="status">{refreshMessage}</div>
@@ -816,11 +831,11 @@ function Portal({ lock, guestsEnabled }: { lock: () => void; guestsEnabled: bool
               ? 'Välj minst en status för att visa utlysningar.'
               : opportunities.length
               ? 'Inga utlysningar matchar de valda filtren.'
-              : 'Det finns inga utlysningar i inkorgen just nu.'}</p>
+              : 'Det finns inga utlysningar just nu.'}</p>
           ) : (
             <>
               {matched.length > 0 ? (
-                <OpportunityTable opportunities={matched} label="Utlysningar i inkorgen" onSelect={setSelected}
+                <OpportunityTable opportunities={matched} label="Utlysningar i Calls" onSelect={setSelected}
                   sort={sort} onSort={sortBy} selected={selectedIds} onToggle={toggleId} onToggleAll={toggleAll} />
               ) : <p className="notice">Inga utlysningar har en positiv matchning.</p>}
               {unmatched.length > 0 && (

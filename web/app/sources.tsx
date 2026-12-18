@@ -93,8 +93,8 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
   }
 
   return (
-    <main className="shell inbox">
-      <div className="section-heading"><h2>Källor</h2></div>
+    <section aria-labelledby="admin-sources-heading">
+      <div className="section-heading"><h3 id="admin-sources-heading">Källor</h3></div>
       <form className="notice source-form" onSubmit={add}>
         <label>Namn<input value={name} onChange={event => setName(event.target.value)} maxLength={120} required /></label>
         <label>Webbadress<input type="url" value={url} onChange={event => setUrl(event.target.value)}
@@ -112,7 +112,7 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
         Om adressen är en startsida kan du behöva ange en mer specifik länk till utlysningslistan eller dess flöde.</p>
       <p className="refresh-message" role="status">{message}</p>
       <Keywords onChanged={onKeywordsChanged} />
-      {sources && sources.length > 0 && <h3>Sparade källor</h3>}
+      {sources && sources.length > 0 && <h4>Sparade källor</h4>}
       {sources?.length === 0 && <p className="notice">Det finns inga sparade källor.</p>}
       {sources && sources.length > 0 && (
         <ul className="notice source-list">
@@ -132,6 +132,6 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
           ))}
         </ul>
       )}
-    </main>
+    </section>
   );
 }
