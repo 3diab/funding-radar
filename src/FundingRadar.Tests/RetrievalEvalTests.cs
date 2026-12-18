@@ -102,7 +102,7 @@ public class RetrievalEvalTests
             VALUES ('Manuellt fynd', 'beskrivning', 'https://x.example', 'Manuellt', 'alla');
             """);
         var id = await db.Database.SqlQueryRaw<long>(
-            "SELECT \"Id\" FROM \"Opportunities\" WHERE \"SourceName\" = 'Manuellt' LIMIT 1").FirstOrDefaultAsync();
+            "SELECT \"Id\" AS \"Value\" FROM \"Opportunities\" WHERE \"SourceName\" = 'Manuellt' LIMIT 1").FirstOrDefaultAsync();
 
         var snapshot = await ProposalCallSnapshot.ReadAsync(db, id, default);
 
