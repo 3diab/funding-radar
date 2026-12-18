@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { draftText, parseDraft } from './proposal-draft-format';
 import { ProposalText } from './proposal-text';
+import { PublicSourceAnchor } from './public-source-anchor';
 
 interface AttachmentSource {
   name: string;
@@ -288,16 +289,14 @@ export function ProposalAssistant({ active, callId, guest, draft, draftLocked, r
                 {!!turn.sources?.length && <details className="proposal-source-details">
                   <summary>{turn.sources.some(source => source.error) ? 'Källor · vissa kunde inte läsas' : 'Lästa källor'}</summary>
                   <ul>{turn.sources.map(source => <li key={source.url}>
-                    <a href={source.url} target="_blank" rel="noreferrer">{source.url}</a>
+                    <PublicSourceAnchor url={source.url}>{source.url}</PublicSourceAnchor>
                     {source.error && <div>{source.error}</div>}
                   </li>)}</ul>
                 </details>}
                 {!guest && !!turn.company?.length && <details className="proposal-source-details">
                   <summary>Företagsmaterial i svaret</summary>
                   <ul>{turn.company.map(item => <li key={item.title}>
-                    {item.url
-                      ? <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
-                      : <span>{item.title}</span>}
+                    <PublicSourceAnchor url={item.url}>{item.title}</PublicSourceAnchor>
                     <div>{item.kind === 'proposal' ? 'Tidigare ansökan' :
                       item.kind === 'project' ? 'Projektbeskrivning' : 'Företagsprofil'}</div>
                   </li>)}</ul>

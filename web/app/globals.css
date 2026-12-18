@@ -181,11 +181,6 @@ time,
   font-variant-numeric: tabular-nums;
 }
 
-.score {
-  color: var(--fjord);
-  font-weight: 600;
-}
-
 .status {
   display: inline-block;
   padding: .2rem .625rem;
@@ -195,6 +190,12 @@ time,
   font-size: .8125rem;
   font-weight: 700;
 }
+
+.score-high { background: #d3eadc; color: #155936; }
+.score-medium { background: #dcecf2; color: var(--fjord); }
+.score-low { background: #fff0cc; color: #69501b; }
+.score-positive { background: #f5e4d8; color: #704225; }
+.score-zero { background: var(--kalk); color: var(--sten); }
 
 .status-New, .status-Skip {
   background: var(--kalk);
@@ -767,6 +768,9 @@ time,
   border-radius: .25rem;
   cursor: pointer;
 }
+.guest-password { display: flex; flex-wrap: wrap; gap: .5rem; }
+.guest-password input { flex: 1 1 10rem; min-width: 0; width: auto; }
+.guest-password button { background: var(--papper); color: var(--fjord); }
 .access-card form p { margin: 0; color: #b4470f; }
 .access-card form p.access-hint { margin: 0 0 .25rem; color: var(--grafit); font-size: .875rem; }
 .access-card .access-qr {

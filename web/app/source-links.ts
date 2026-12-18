@@ -14,8 +14,31 @@ const publicPaths: Record<string, string> = {
 };
 
 // Vinnova's data endpoint identifies calls by reference number. Public page slugs vary independently.
-export function vinnovaPage(source: URL) {
+function vinnovaPage(source: URL) {
   const match = /^\/api\/ansokningsomgangar\/(\d{4}-\d{5})\/?$/.exec(source.pathname);
   const path = match && publicPaths[match[1]];
   return path ? `https://www.vinnova.se${path}` : null;
+}
+
+const euTopicPath = /^\/info\/funding-tenders\/opportunities\/portal\/screen\/opportunities\/topic-details\/[a-z0-9-]+\/?$/i;
+
+export function publicSourceLink(value: string | null | undefined): string | null {
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+
+  const path = url.pathname.toLowerCase();
+  if (url.hostname === 'data.vinnova.se' && !path.startsWith('/api/file/')) return vinnovaPage(url);
+  if (url.hostname === 'www.vinnova.se' && path === '/sok-finansiering/hitta-finansiering/search/') {
+    return 'https://www.vinnova.se/sok-finansiering/hitta-finansiering/';
+  }
+  if (url.hostname === 'api.tech.ec.europa.eu' || /(?:^|\/)wp-json(?:\/|$)|\.json\/?$/.test(path) ||
+      url.searchParams.get('format')?.toLowerCase() === 'json' || url.searchParams.has('rest_route')) return null;
+  if (url.hostname === 'ec.europa.eu' && euTopicPath.test(url.pathname)) url.pathname = path;
+  return url.href;
 }

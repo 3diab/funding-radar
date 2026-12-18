@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { vinnovaPage } from './vinnova-links';
+import { publicSourceLink } from './source-links';
 import { Sources } from './sources';
 import { Digest } from './digest';
 import { ProposalStudio } from './proposal-studio';
@@ -93,10 +93,12 @@ function CollaborationFacts({ facts }: { facts: string | null }) {
   const info = collaboration(facts);
   const label = info?.format === 'solo' ? 'Kan sökas ensam.' : info?.format === 'partner' ? 'Partner krävs.' : null;
   if (!label || !info) return null;
+  const source = publicSourceLink(info.source);
   return (
     <p className="details-description">
       <strong>{label}</strong>{info.detail ? ` ${info.detail}.` : ''}
-      {info.source && <> <a className="details-link" href={info.source} target="_blank" rel="noopener noreferrer">Källa ↗</a></>}
+      {source ? <> <a className="details-link" href={source} target="_blank" rel="noopener noreferrer">Källa ↗</a></>
+        : info.source && <> · Källa: {info.source}</>}
     </p>
   );
 }
@@ -121,36 +123,32 @@ function useStoredState<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
-function sourceLink(value: string) {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 const moneyFormat = new Intl.NumberFormat('sv-SE', { notation: 'compact', maximumFractionDigits: 2 });
 const percentFormat = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 2 });
 
 function grantAmount(opportunity: Opportunity) {
   const { grantAmount: amount, grantMinimum, grantCurrency, grantIsEstimate } = opportunity;
-  if (amount == null || !grantCurrency) return null;
+  if (!grantCurrency) return null;
+  if (amount == null) return grantMinimum == null ? null : `Från ${moneyFormat.format(grantMinimum)} ${grantCurrency}`;
   const maximum = moneyFormat.format(amount);
-  const range = grantMinimum != null && grantMinimum < amount
-    ? `${moneyFormat.format(grantMinimum)}–${maximum}` : maximum;
-  return `${grantIsEstimate ? 'Indikativt' : 'Upp till'} ${range} ${grantCurrency}`;
+  if (grantMinimum != null && grantMinimum <= amount) {
+    const range = grantMinimum < amount ? `${moneyFormat.format(grantMinimum)}–${maximum}` : maximum;
+    return `${grantIsEstimate ? 'Indikativt ' : ''}${range} ${grantCurrency}`;
+  }
+  return `${grantIsEstimate ? 'Indikativt' : 'Upp till'} ${maximum} ${grantCurrency}`;
 }
 
-function FundingSummary({ opportunity }: { opportunity: Opportunity }) {
-  const amount = grantAmount(opportunity);
+function FundingSummary({ opportunity, showAmount = true }: { opportunity: Opportunity; showAmount?: boolean }) {
+  const amount = showAmount ? grantAmount(opportunity) : null;
   const own = opportunity.coFundingRate;
   return (
     <div className="funding-summary">
       {amount && <strong>{amount}</strong>}
       {amount && opportunity.grantScope && <span>{opportunity.grantScope}</span>}
+      {!showAmount && opportunity.fundingRate != null &&
+        <span>Upp till {percentFormat.format(opportunity.fundingRate)} % stöd</span>}
       {own != null && <span>Minst {percentFormat.format(own)} % medfinansiering</span>}
-      {!amount && own == null && <span>Se villkor</span>}
+      {!amount && own == null && (showAmount || opportunity.fundingRate == null) && <span>Se villkor</span>}
     </div>
   );
 }
@@ -175,9 +173,8 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
   const [supplements, setSupplements] = useState<Supplement[]>([]);
   const [savingStatus, setSavingStatus] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
-  const source = sourceLink(opportunity.sourceUrl);
-  const isVinnovaData = source?.hostname === 'data.vinnova.se';
-  const publicPage = requirements?.publicUrl ?? (isVinnovaData ? vinnovaPage(source) : source?.href);
+  const isVinnovaData = /^https?:\/\/data\.vinnova\.se\//i.test(opportunity.sourceUrl);
+  const publicPage = publicSourceLink(requirements?.publicUrl) ?? publicSourceLink(opportunity.sourceUrl);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -285,12 +282,6 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
               <span aria-hidden="true"> ↗</span>
             </a>
           )}
-          {isVinnovaData && !publicPage && (
-            <a className="details-link" href="https://www.vinnova.se/sok-finansiering/hitta-finansiering/"
-              target="_blank" rel="noopener noreferrer">
-              Hitta utlysningen hos Vinnova <span aria-hidden="true">↗</span>
-            </a>
-          )}
         </div>
         {opportunity.requiresSignIn && !publicPage && (
           <p className="details-access">Källan kräver inloggning för fullständiga detaljer.</p>
@@ -394,6 +385,7 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort, select
             <th scope="col" role="columnheader">
               <button type="button" className="sort-btn" onClick={() => onSort('deadline')} aria-sort={sort.key === 'deadline' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>Sista ansökningsdag {dirArrow('deadline')}</button>
             </th>
+            <th scope="col" role="columnheader">Bidragsbelopp</th>
             <th scope="col" role="columnheader">Finansiering</th>
             {!guest && <><th scope="col" role="columnheader">
               <button type="button" className="sort-btn" onClick={() => onSort('score')} aria-sort={sort.key === 'score' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>Matchning {dirArrow('score')}</button>
@@ -404,6 +396,8 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort, select
         <tbody role="rowgroup">
           {opportunities.map(opportunity => {
             const score = opportunity.matchScore;
+            const band = matchRanges.find(range => isInMatchRange(score, range));
+            const amount = grantAmount(opportunity);
 
             return (
               <tr className="opportunity-row" key={opportunity.id} role="row" onClick={event => {
@@ -436,12 +430,21 @@ function OpportunityTable({ opportunities, label, onSelect, sort, onSort, select
                     <span className="opening-date">Öppnar <Deadline value={opportunity.opensAt} /></span>}
                 </td>
                 <td role="cell">
+                  <span className="mobile-label" aria-hidden="true">Bidragsbelopp</span>
+                  <div className="funding-summary">
+                    {amount ? <strong>{amount}</strong> : <span>Ej angivet</span>}
+                    {amount && opportunity.grantScope && <span>{opportunity.grantScope}</span>}
+                  </div>
+                </td>
+                <td role="cell">
                   <span className="mobile-label" aria-hidden="true">Finansiering</span>
-                  <FundingSummary opportunity={opportunity} />
+                  <FundingSummary opportunity={opportunity} showAmount={false} />
                 </td>
                 {!guest && <><td role="cell">
                   <span className="mobile-label" aria-hidden="true">Matchning</span>
-                  {score === null ? '–' : <span className="score">{score > 0 && score < .5 ? '<1' : Math.round(score)} %</span>}
+                  {score === null ? '–' : <span className={`status score score-${band?.value ?? 'zero'}`}>
+                    {score > 0 && score < .5 ? '<1' : Math.round(score)} %
+                  </span>}
                 </td>
                 <td role="cell">
                   <span className="mobile-label" aria-hidden="true">Status</span>
@@ -634,9 +637,7 @@ export function Portal({ lock, guestsEnabled = false, guest = false }: {
       item.grantAmount === null ? '' : String(item.grantAmount), item.grantCurrency ?? '',
       ...(guest ? [] : [item.matchScore === null ? '' : String(Math.round(item.matchScore)),
         statuses[workflowStatus(item.status)]]),
-      guest && sourceLink(item.sourceUrl)?.hostname === 'data.vinnova.se'
-        ? vinnovaPage(new URL(item.sourceUrl)) ?? 'https://www.vinnova.se/sok-finansiering/hitta-finansiering/'
-        : item.sourceUrl,
+      publicSourceLink(item.sourceUrl) ?? '',
     ]);
     const csv = '\uFEFF' + [
       ['Titel', 'Källa', 'Program', 'Sista ansökan', 'Belopp', 'Valuta',

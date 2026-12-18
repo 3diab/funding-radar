@@ -1,3 +1,5 @@
+import { publicSourceLink } from './source-links';
+
 export interface Supplement {
   id: number;
   text: string;
@@ -17,24 +19,15 @@ const labels = {
   application: 'Ansökningsprocess',
 };
 
-function sourceLink(value: string | null) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
 export function SupplementEvidence({ item }: { item: Supplement }) {
-  const source = sourceLink(item.sourceUrl);
+  const source = publicSourceLink(item.sourceUrl);
   return (
     <div>
       {item.fileName && <strong>{item.fileName}</strong>}
       <span>{item.addedBy} · {new Date(item.addedAt).toLocaleString('sv-SE', {
         dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm',
-      })}{source && <> · <a href={source} target="_blank" rel="noopener noreferrer">Källa ↗</a></>}</span>
+      })}{source ? <> · <a href={source} target="_blank" rel="noopener noreferrer">Källa ↗</a></>
+        : item.sourceUrl && <> · Källa: {item.sourceUrl}</>}</span>
       {!!item.facts?.length && <dl className="supplement-facts">
         {Object.entries(labels).map(([category, label]) => {
           const matches = item.facts.filter(fact => fact.category === category);

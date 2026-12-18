@@ -10,6 +10,7 @@ export function GuestSignIn({ initialInvitation, onSignedIn }: { initialInvitati
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [qr, setQr] = useState('');
   const [message, setMessage] = useState(initialInvitation && !invitation ? 'Inbjudningslänken är ogiltig.' : '');
@@ -28,6 +29,7 @@ export function GuestSignIn({ initialInvitation, onSignedIn }: { initialInvitati
     setInvitation('');
     setChallenge(null);
     setPassword('');
+    setShowPassword(false);
     setCode('');
     setQr('');
     setMessage('');
@@ -54,6 +56,7 @@ export function GuestSignIn({ initialInvitation, onSignedIn }: { initialInvitati
         setChallenge(await response.json());
         setInvitation('');
         setPassword('');
+        setShowPassword(false);
         setCode('');
       } else {
         const error = await response.json().catch(() => null);
@@ -84,9 +87,15 @@ export function GuestSignIn({ initialInvitation, onSignedIn }: { initialInvitati
             {(!challenge || challenge.secret) && (
               <>
                 <label htmlFor="guest-password">Lösenord</label>
-                <input id="guest-password" type="password" autoComplete={challenge ? 'new-password' : 'current-password'}
-                  required minLength={challenge ? 12 : undefined} maxLength={256}
-                  value={password} onChange={event => setPassword(event.target.value)} />
+                <div className="guest-password">
+                  <input id="guest-password" type={showPassword ? 'text' : 'password'}
+                    autoComplete={challenge ? 'new-password' : 'current-password'}
+                    required minLength={challenge ? 12 : undefined} maxLength={256}
+                    value={password} onChange={event => setPassword(event.target.value)} />
+                  <button type="button" aria-controls="guest-password" onClick={() => setShowPassword(!showPassword)}>
+                    {showPassword ? 'Dölj lösenord' : 'Visa lösenord'}
+                  </button>
+                </div>
               </>
             )}
             {challenge?.secret && (

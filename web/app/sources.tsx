@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { Keywords } from './keywords';
+import { PublicSourceAnchor } from './public-source-anchor';
 
 interface FundingSource {
   id: number;
@@ -119,7 +120,7 @@ export function Sources({ onKeywordsChanged }: { onKeywordsChanged: () => void }
           {sources.map(source => (
             <li key={source.id}>
               <div>
-                <a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a>
+                <PublicSourceAnchor url={source.url}>{source.name}</PublicSourceAnchor>
                 <span>{sourceKinds[source.kind] ?? 'Sparad länk'}</span>
                 <span>{(source.scanStatus && scanStatuses[source.scanStatus]) || 'Väntar på automatisk kontroll'}</span>
                 {source.lastCheckedAt && <span>Senast kontrollerad {new Date(source.lastCheckedAt).toLocaleString('sv-SE', {

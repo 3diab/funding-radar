@@ -82,7 +82,7 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(823157452)", cancellationToken);
         var stored = (await db.Opportunities.Where(o => o.SourceName == SourceName)
-                .ToListAsync(cancellationToken)).ToLookup(o => o.SourceReference ?? o.SourceUrl);
+                .ToListAsync(cancellationToken)).ToLookup(o => o.SourceReference ?? o.SourceUrl, StringComparer.OrdinalIgnoreCase);
         foreach (var candidate in candidates)
         {
             var item = stored[candidate.Reference ?? candidate.Url].FirstOrDefault();
@@ -174,16 +174,17 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
 
         var description = CallDescription(First(fields, "descriptionByte") ?? hit.Summary ?? "");
         var opening = ParseDate(First(fields, "startDate"));
+        var topicUrl = TopicPath + identifier.ToLowerInvariant();
         if (identifier == "CREA-MEDIA-2027-DEVVGIM")
         {
             // Call document, section 10. The budget summary describes the whole call.
-            return new(TopicPath + identifier, title, description, deadline.Value, opening, null, 200_000, false, 60,
+            return new(topicUrl, title, description, deadline.Value, opening, null, 200_000, false, 60,
                 "Högst 200 000 EUR per projekt. EU finansierar 60 % av den stödberättigande projektbudgeten enligt avsnitt 10 i utlysningsdokumentet.",
                 ExactDeadline: exact);
         }
 
         var (minimum, maximum) = ReadExpectedContribution(First(fields, "budgetOverview"));
-        return new(TopicPath + identifier, title, description, deadline.Value, opening, minimum, maximum, maximum.HasValue, null, null,
+        return new(topicUrl, title, description, deadline.Value, opening, minimum, maximum, maximum.HasValue, null, null,
             ExactDeadline: exact);
     }
 
