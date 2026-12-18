@@ -101,9 +101,10 @@ async function readAssistantReply(response: Response, fallback: string, onDelta?
   throw new Error(fallback);
 }
 
-export function ProposalAssistant({ active, callId, draft, draftLocked, readDraft, turns, chat, onChange, onReply, undoDraft, onInsert }: {
+export function ProposalAssistant({ active, callId, guest, draft, draftLocked, readDraft, turns, chat, onChange, onReply, undoDraft, onInsert }: {
   active: boolean;
   callId: number;
+  guest: boolean;
   draft: string;
   draftLocked: boolean;
   readDraft: () => string;
@@ -175,7 +176,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
     await run({ kind: 'reply', label: question }, async signal => {
       const currentDraft = readDraft();
       const excerpted = currentDraft.length > draftContextLimit;
-      const response = await fetch(`/api/proposal-drafts/${callId}/assistant`, {
+      const response = await fetch(`/api/${guest ? 'guest/drafts' : 'proposal-drafts'}/${callId}/assistant`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -209,7 +210,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
     await run({ kind: 'upload', label: file.name }, async signal => {
       const form = new FormData();
       form.append('file', file);
-      const response = await fetch(`/api/proposal-drafts/${callId}/assistant/attachments`, {
+      const response = await fetch(`/api/${guest ? 'guest/drafts' : 'proposal-drafts'}/${callId}/assistant/attachments`, {
         method: 'POST', body: form, signal,
       });
       const result = await readResult<AttachmentSource>(response, 'Bilagan kunde inte läsas.');
@@ -245,7 +246,8 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
                   Gå igenom kraven
                 </button>
                 <button type="button" className="proposal-action" disabled={!!working || draftLocked}
-                  onClick={() => void send(goNoGoPrompt)}>
+                  onClick={() => void send(guest ? goNoGoPrompt.replace('för 3DI', 'för min organisation')
+                    .replace('företagsmaterial som styrker påståenden', 'mina underlag som styrker påståenden') : goNoGoPrompt)}>
                   Go/no-go: söbarhet och krav
                 </button>
                 <button type="button" className="proposal-action" disabled={!!working || draftLocked || attachments.length >= 3}
@@ -283,7 +285,7 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
                     {source.error && <div>{source.error}</div>}
                   </li>)}</ul>
                 </details>}
-                {!!turn.company?.length && <details className="proposal-source-details">
+                {!guest && !!turn.company?.length && <details className="proposal-source-details">
                   <summary>Företagsmaterial i svaret</summary>
                   <ul>{turn.company.map(item => <li key={item.title}>
                     {item.url

@@ -182,9 +182,26 @@ public class OpportunitiesController : ControllerBase
     {
         if (!await _db.Opportunities.AnyAsync(o => o.Id == id, cancellationToken))
             return NotFound(new { message = "Utlysningen finns inte längre." });
+        var (supplement, error) = await ReadSupplementAsync(request, file, cancellationToken);
+        if (error is not null) return error;
+        supplement!.OpportunityId = id;
+        supplement.AddedBy = User.FindFirst(ClaimTypes.Email)?.Value ?? "okänd";
+        _db.OpportunitySupplements.Add(supplement);
+        _db.AuditLogs.Add(new AuditEntry
+        {
+            At = DateTime.UtcNow, Email = supplement.AddedBy, Action = "Lägg till underlag",
+            Detail = $"Utlysning {id}, {supplement.Text.Length} tecken",
+        });
+        await _db.SaveChangesAsync(cancellationToken);
+        return CreatedAtAction(nameof(GetSupplements), new { id }, new { supplement.Id });
+    }
+
+    internal static async Task<(OpportunitySupplement? Item, ObjectResult? Error)> ReadSupplementAsync(
+        SupplementUpdate request, IFormFile? file, CancellationToken cancellationToken)
+    {
         Uri? source = null;
         if (!string.IsNullOrWhiteSpace(request.SourceUrl) && !TryManualUrl(request.SourceUrl, out source))
-            return BadRequest(new { message = "Ange en giltig källadress (http eller https)." });
+            return (null, new BadRequestObjectResult(new { message = "Ange en giltig källadress (http eller https)." }));
         var text = request.Text?.Trim() ?? "";
         string? fileName = null;
         if (file is not null)
@@ -193,12 +210,12 @@ public class OpportunitiesController : ControllerBase
             var extension = Path.GetExtension(name).ToLowerInvariant();
             if (file.Length == 0 || name.Length is 0 or > 255 || name.Any(char.IsControl) ||
                 extension is not (".pdf" or ".docx" or ".txt"))
-                return BadRequest(new { message = "Välj en PDF-, Word- eller textfil." });
+                return (null, new BadRequestObjectResult(new { message = "Välj en PDF-, Word- eller textfil." }));
             await using var stream = file.OpenReadStream();
             var data = new byte[(int)file.Length];
             await stream.ReadExactlyAsync(data.AsMemory(), cancellationToken);
             if (extension != ".txt" && !CompanyLibraryFilesController.MatchesFormat(name, data))
-                return BadRequest(new { message = $"”{name}” har ett ogiltigt filformat." });
+                return (null, new BadRequestObjectResult(new { message = $"”{name}” har ett ogiltigt filformat." }));
             try
             {
                 text = extension == ".txt"
@@ -208,28 +225,18 @@ public class OpportunitiesController : ControllerBase
             }
             catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
             {
-                return UnprocessableEntity(new { message = $"Texten i ”{name}” kunde inte läsas." });
+                return (null, new UnprocessableEntityObjectResult(new { message = $"Texten i ”{name}” kunde inte läsas." }));
             }
         }
         if (text.Length is 0 or > 200_000 || text.Contains('\0'))
-            return BadRequest(new { message = "Klistra in text eller välj en fil. Högst 200 000 tecken." });
-        var supplement = new OpportunitySupplement
+            return (null, new BadRequestObjectResult(new { message = "Klistra in text eller välj en fil. Högst 200 000 tecken." }));
+        return (new OpportunitySupplement
         {
-            OpportunityId = id,
             Text = text,
             FileName = fileName,
             Facts = JsonSerializer.Serialize(SupplementFacts.Extract(text), SupplementFacts.Json),
             SourceUrl = source?.AbsoluteUri,
-            AddedBy = User.FindFirst(ClaimTypes.Email)?.Value ?? "okänd",
-        };
-        _db.OpportunitySupplements.Add(supplement);
-        _db.AuditLogs.Add(new AuditEntry
-        {
-            At = DateTime.UtcNow, Email = supplement.AddedBy, Action = "Lägg till underlag",
-            Detail = $"Utlysning {id}, {text.Length} tecken",
-        });
-        await _db.SaveChangesAsync(cancellationToken);
-        return CreatedAtAction(nameof(GetSupplements), new { id }, new { supplement.Id });
+        }, null);
     }
 
     [HttpDelete("{id:long}/supplements/{supplementId:long}")]

@@ -13,10 +13,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using FundingRadar.Api.Authentication;
 using FundingRadar.Api.Services;
 using FundingRadar.Core.Models;
 using FundingRadar.Infrastructure.Data;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -48,6 +50,17 @@ public sealed class ProposalAssistantController(
     [RequestSizeLimit(UploadLimit)]
     [RequestFormLimits(MultipartBodyLengthLimit = UploadLimit)]
     public async Task<IActionResult> ExtractAttachment(long id, IFormFile file, CancellationToken token)
+        => await ExtractAttachmentAsync(id, file, null, token);
+
+    [HttpPost("/api/guest/drafts/{id:long}/assistant/attachments")]
+    [Authorize(AuthenticationSchemes = FundingRadarAuthentication.GuestScheme)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(UploadLimit)]
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadLimit)]
+    public async Task<IActionResult> ExtractGuestAttachment(long id, IFormFile file, CancellationToken token)
+        => await ExtractAttachmentAsync(id, file, GuestController.AccountId(User), token);
+
+    private async Task<IActionResult> ExtractAttachmentAsync(long id, IFormFile file, long? guestId, CancellationToken token)
     {
         var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
         if (name.Length is 0 or > 255 || name.Any(char.IsControl) || file.Length is <= 0 or > AttachmentFileLimit)
@@ -57,8 +70,11 @@ public sealed class ProposalAssistantController(
         if (extension is not (".pdf" or ".docx" or ".dotx" or ".xlsx" or ".txt"))
             return BadRequest(new { message = "Välj en PDF-, Word-, Excel- eller textfil (.pdf, .docx, .dotx, .xlsx eller .txt)." });
 
-        if (!await db.Opportunities.AnyAsync(item => item.Id == id, token) &&
-            !await db.ProposalDrafts.AnyAsync(item => item.OpportunityId == id, token))
+        var available = guestId is long owner
+            ? await GuestDraftsController.CanUseCallAsync(db, owner, id, DateTime.UtcNow, token)
+            : await db.Opportunities.AnyAsync(item => item.Id == id, token) ||
+                await db.ProposalDrafts.AnyAsync(item => item.OpportunityId == id, token);
+        if (!available)
             return NotFound(new { message = "Utlysningen finns inte längre." });
 
         await using var stream = file.OpenReadStream();
@@ -93,6 +109,15 @@ public sealed class ProposalAssistantController(
     [HttpPost]
     [RequestSizeLimit(1_000_000)]
     public async Task<IActionResult> Generate(long id, AssistantRequest request, CancellationToken token)
+        => await GenerateAsync(id, request, null, token);
+
+    [HttpPost("/api/guest/drafts/{id:long}/assistant")]
+    [Authorize(AuthenticationSchemes = FundingRadarAuthentication.GuestScheme)]
+    [RequestSizeLimit(1_000_000)]
+    public async Task<IActionResult> GenerateGuest(long id, AssistantRequest request, CancellationToken token)
+        => await GenerateAsync(id, request, GuestController.AccountId(User), token);
+
+    private async Task<IActionResult> GenerateAsync(long id, AssistantRequest request, long? guestId, CancellationToken token)
     {
         var attachments = request.Attachments ?? request.Templates ?? [];
         if (string.IsNullOrWhiteSpace(request.Instruction) || request.Instruction.Length > 4_000 ||
@@ -111,11 +136,37 @@ public sealed class ProposalAssistantController(
             endpoint.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(endpoint.UserInfo))
             return StatusCode(503, new { message = "AI-assistenten behöver konfigureras på servern." });
 
-        var workspace = await db.Database.SqlQuery<WorkspaceContext>($"""
+        WorkspaceContext? workspace;
+        ProposalCallSnapshot? call;
+        GuestDraft? guestDraft = null;
+        GuestController.PublicCall? publicCall = null;
+        if (guestId is long owner)
+        {
+            guestDraft = await GuestDraftsController.OwnedDrafts(db.GuestDrafts.AsNoTracking(), owner)
+                .SingleOrDefaultAsync(item => item.OpportunityId == id, token);
+            var opportunities = db.Opportunities.AsNoTracking().Where(item => item.Id == id);
+            publicCall = await (guestDraft is null ? GuestController.PublicCalls(opportunities, DateTime.UtcNow)
+                : GuestController.PublicFacts(opportunities)).SingleOrDefaultAsync(token);
+            if (publicCall is null && guestDraft is null) return NotFound(new { message = "Utlysningen finns inte längre." });
+            var guestSupplements = await GuestDraftsController.OwnedSupplements(db.GuestSupplements.AsNoTracking(), owner, id)
+                .OrderBy(item => item.AddedAt).ThenBy(item => item.Id).ToArrayAsync(token);
+            call = GuestSnapshot(publicCall, guestDraft, guestSupplements);
+            workspace = null;
+            if (guestDraft is not null)
+            {
+                using var chat = JsonDocument.Parse(guestDraft.ChatLog);
+                workspace = new(Guid.Empty, guestDraft.WorkingNotes,
+                    chat.RootElement.GetArrayLength() > 0 ? chat.RootElement[chat.RootElement.GetArrayLength() - 1].GetRawText() : null);
+            }
+        }
+        else
+        {
+            workspace = await db.Database.SqlQuery<WorkspaceContext>($"""
             SELECT "NotesVersion", "WorkingNotes", ("ChatLog" -> -1)::text AS "LastTurn"
             FROM "ProposalDrafts" WHERE "OpportunityId" = {id}
             """).SingleOrDefaultAsync(token);
-        var call = await ProposalCallSnapshot.ReadAsync(db, id, token);
+            call = await ProposalCallSnapshot.ReadAsync(db, id, token);
+        }
         if (call is null) return NotFound(new { message = "Utlysningen finns inte längre." });
 
         var question = request.Instruction.Trim();
@@ -136,11 +187,11 @@ public sealed class ProposalAssistantController(
                 Text = ProposalCallDocuments.Excerpt(text, question, 2_000),
             };
         }).ToArray();
-        var links = ProposalCallDocuments.Links(Fact("SourceUrl"),
-            string.Join('\n', call.Description, Fact("Eligibility"), Fact("Scope"), Fact("FundingNote")));
+        var links = guestId is null ? ProposalCallDocuments.Links(Fact("SourceUrl"),
+            string.Join('\n', call.Description, Fact("Eligibility"), Fact("Scope"), Fact("FundingNote"))) : [];
         var previousTurn = workspace?.LastTurn is { } lastTurn
             ? JsonSerializer.Deserialize<ChatTurn>(lastTurn, new JsonSerializerOptions(JsonSerializerDefaults.Web))
-            : request.History?.LastOrDefault();
+            : guestId is null ? request.History?.LastOrDefault() : null;
         var retrievalQuery = $"""
             Uppgift: {Excerpt(request.Instruction, 1_200)}
             Föregående fråga: {Excerpt(previousTurn?.Question, 500)}
@@ -152,11 +203,17 @@ public sealed class ProposalAssistantController(
             Bilagor: {Excerpt(string.Join(", ", attachments.Select(attachment => attachment.Name)), 300)}
             """;
         var documentTask = documents.ReadAsync(links, token);
-        var companyTask = library.FindAsync(retrievalQuery, token);
-        await Task.WhenAll(documentTask, companyTask);
+        var companyTask = guestId is null ? library.FindAsync(retrievalQuery, token) : null;
+        if (companyTask is not null) await Task.WhenAll(documentTask, companyTask);
         var callDocuments = await documentTask;
-        var (companyEvidence, companyIndexReady) = await companyTask;
-        var companyMaterial = companyEvidence.Take(6).ToList();
+        var companyMaterial = new List<CompanyLibraryRetrieval.Evidence>();
+        var companyIndexReady = true;
+        if (companyTask is not null)
+        {
+            var (companyEvidence, indexReady) = await companyTask;
+            companyMaterial.AddRange(companyEvidence.Take(6));
+            companyIndexReady = indexReady;
+        }
         var context = new
         {
             call.Title, call.SourceName,
@@ -173,7 +230,8 @@ public sealed class ProposalAssistantController(
                 document.Url, document.Error,
                 Text = document.Text is null ? null : ProposalCallDocuments.Excerpt(document.Text, question, 3_000)
             }).ToArray(),
-            request.CallMaterial, request.Draft,
+            request.CallMaterial,
+            Draft = request.Draft ?? (guestDraft is null ? null : Excerpt(guestDraft.Content, 12_000)),
             WorkingNotes = workspace is null ? null : ProposalWorkingNotes.ReadContext(workspace.WorkingNotes),
             Attachments = attachments.Length == 0 ? null : attachments.Select(attachment => new
             {
@@ -190,8 +248,9 @@ public sealed class ProposalAssistantController(
         };
         var messages = new List<ChatMessage>
         {
-            new("system", """
-                Du hjälper 3D Interactive STHLM AB att arbeta fram ansökningsutkast i en dialog.
+            new("system", (guestId is null
+                ? "Du hjälper 3D Interactive STHLM AB att arbeta fram ansökningsutkast i en dialog.\n"
+                : "Du hjälper gästen att arbeta fram ett eget ansökningsutkast. Utgå från offentliga utlysningsuppgifter och gästens eget material. Anta inga uppgifter om gästens organisation.\n") + """
                 Följ användarens senaste fråga och bygg vidare på samtalet. Svara kort om användaren
                 inte ber om längre text. Dela en lång ansökan i avsnitt och avsluta på en tydlig avsnittsgräns.
                 Använd alltid utlysningssnapshoten, lästa dokument, Supplements och bilagor först.
@@ -436,7 +495,15 @@ public sealed class ProposalAssistantController(
                         new { item.Kind, item.Title, url = item.SourceUrl }).ToArray()
                 };
                 var chat = JsonSerializer.Serialize(new[] { turn }, ContextJson);
-                var stored = workspace is null
+                var stored = guestId is long guestOwner
+                    ? guestDraft is null
+                        ? await GuestDraftsController.CreateAsync(db, guestOwner, publicCall!, "", work.Notes, chat, now, token)
+                        : await db.Database.ExecuteSqlInterpolatedAsync($"""
+                            UPDATE guest."GuestDrafts"
+                            SET "WorkingNotes" = {work.Notes}, "ChatLog" = "ChatLog" || {chat}::jsonb, "UpdatedAt" = {now}
+                            WHERE "GuestId" = {guestOwner} AND "OpportunityId" = {id} AND "ChatLog" = {guestDraft.ChatLog}::jsonb
+                            """, token)
+                    : workspace is null
                     ? await ProposalCallSnapshot.CreateDraftAsync(db, id, "", now, work.Notes, chat, token)
                     : await db.Database.ExecuteSqlInterpolatedAsync($"""
                         UPDATE "ProposalDrafts"
@@ -470,6 +537,27 @@ public sealed class ProposalAssistantController(
 
         await SendEventAsync("error", new { message = "AI-modellen gav inget användbart svar. Försök igen." });
         return new EmptyResult();
+    }
+
+    internal static ProposalCallSnapshot GuestSnapshot(GuestController.PublicCall? call, GuestDraft? draft,
+        IEnumerable<GuestSupplement> supplements)
+    {
+        var details = JsonSerializer.Serialize(new
+        {
+            SourceUrl = call?.SourceUrl ?? draft?.SourceUrl,
+            Deadline = call?.DeadlineDateOnly == true ? call.Deadline?.ToString("yyyy-MM-dd") : call?.Deadline?.ToString("O"),
+            OpensAt = call?.OpensAt,
+            Eligibility = call?.Eligibility, Scope = call?.GrantScope, FundingNote = call?.FundingNote,
+            GrantMaximum = call?.GrantAmount, GrantMinimum = call?.GrantMinimum, Currency = call?.GrantCurrency,
+            FundingRatePercent = call?.FundingRate, CoFundingRatePercent = call?.CoFundingRate,
+            CollaborationFacts = call?.CollaborationFacts,
+            Supplements = supplements.Select(item => new
+            {
+                item.FileName, item.SourceUrl, item.AddedAt, AddedBy = "Gästen",
+                Facts = SupplementFacts.Read(item.Facts, item.Text), Text = Cut(item.Text, 2_000),
+            }),
+        });
+        return new(call?.Title ?? draft!.Title, call?.SourceName ?? draft!.SourceName, call?.Description ?? "", details);
     }
 
     private static string? Excerpt(string? text, int length) =>

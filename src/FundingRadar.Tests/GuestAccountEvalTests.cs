@@ -257,6 +257,20 @@ public class GuestAccountEvalTests
             using (await Send(HttpMethod.Get, path, HttpStatusCode.NotFound, cookie: otherGuest)) { }
             using (await Send(HttpMethod.Put, path, HttpStatusCode.NotFound, new { content = "Gissat id", version = 1 }, otherGuest)) { }
             using (await Send(HttpMethod.Put, path, HttpStatusCode.OK, new { content = "Andra gästens förslag", version = 0 }, otherGuest)) { }
+            var guestId = await db.GuestAccounts.Where(item => item.Email == email).Select(item => item.Id).SingleAsync();
+            var otherId = await db.GuestAccounts.Where(item => item.Email == other).Select(item => item.Id).SingleAsync();
+            db.GuestSupplements.AddRange(
+                new GuestSupplement { GuestId = guestId, OpportunityId = call.Id, Text = "Första gästens underlag" },
+                new GuestSupplement { GuestId = otherId, OpportunityId = call.Id, Text = "Andra gästens underlag" });
+            db.OpportunitySupplements.Add(new OpportunitySupplement { OpportunityId = call.Id, Text = "Företagets underlag" });
+            await db.SaveChangesAsync();
+            var supplementsPath = $"/api/guest/opportunities/{call.Id}/supplements";
+            using (var evidence = await Send(HttpMethod.Get, supplementsPath, HttpStatusCode.OK, cookie: firstGuest))
+            {
+                var row = Assert.Single((await evidence.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray());
+                Assert.Equal("Första gästens underlag", row.GetProperty("text").GetString());
+            }
+            await db.OpportunitySupplements.Where(item => item.OpportunityId == call.Id).ExecuteDeleteAsync();
             using (await Send(HttpMethod.Put, path, HttpStatusCode.Conflict, firstBody, firstGuest)) { }
             using (await Send(HttpMethod.Put, path, HttpStatusCode.OK, new { content = "Första gästens ändring", version = 1 }, firstGuest)) { }
             using (await Send(HttpMethod.Put, path, HttpStatusCode.Conflict, new { content = "Gammal flik", version = 1 }, firstGuest)) { }

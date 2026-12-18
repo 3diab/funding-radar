@@ -1,9 +1,9 @@
 #nullable enable
 
 using System;
-using System.Globalization;
 using System.Linq;
-using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FundingRadar.Api.Authentication;
@@ -21,14 +21,14 @@ namespace FundingRadar.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class GuestDraftsController(AppDbContext db, TimeProvider clock) : ControllerBase
 {
-    private long GuestId => long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!, CultureInfo.InvariantCulture);
+    private long GuestId => GuestController.AccountId(User);
 
-    private IQueryable<GuestDraft> Owned => db.GuestDrafts.AsNoTracking().Where(draft => draft.GuestId == GuestId);
+    private IQueryable<GuestDraft> Owned => OwnedDrafts(db.GuestDrafts.AsNoTracking(), GuestId);
 
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken token) => Ok(await Owned
         .OrderByDescending(draft => draft.UpdatedAt)
-        .Select(draft => new { draft.OpportunityId, draft.Title, draft.SourceName, draft.SourceUrl, draft.UpdatedAt })
+        .Select(draft => new { draft.OpportunityId, draft.Title, draft.SourceName, draft.SourceUrl, draft.Version, draft.UpdatedAt })
         .ToListAsync(token));
 
     [HttpGet("{id:long}")]
@@ -36,9 +36,20 @@ public sealed class GuestDraftsController(AppDbContext db, TimeProvider clock) :
     {
         var draft = await Owned.Where(draft => draft.OpportunityId == id)
             .Select(draft => new { draft.OpportunityId, draft.Title, draft.SourceName, draft.SourceUrl,
-                draft.Content, draft.Version, draft.UpdatedAt })
+                draft.Content, draft.Version, draft.UpdatedAt, draft.WorkingNotes, draft.ChatLog })
             .SingleOrDefaultAsync(token);
-        return draft is null ? NotFound() : Ok(draft);
+        return draft is null ? NotFound() : Ok(new { draft.OpportunityId, draft.Title, draft.SourceName,
+            draft.SourceUrl, draft.Content, draft.Version, draft.UpdatedAt, notes = draft.WorkingNotes,
+            turns = JsonSerializer.Deserialize<JsonElement>(draft.ChatLog) });
+    }
+
+    [HttpGet("{id:long}/notes")]
+    public async Task<IActionResult> Notes(long id, CancellationToken token)
+    {
+        var notes = await Owned.Where(draft => draft.OpportunityId == id)
+            .Select(draft => draft.WorkingNotes).SingleOrDefaultAsync(token);
+        return notes is null ? NotFound() : File(Encoding.UTF8.GetBytes(notes), "text/plain; charset=utf-8",
+            $"arbetsanteckningar-{id}.txt");
     }
 
     [HttpPut("{id:long}")]
@@ -59,13 +70,7 @@ public sealed class GuestDraftsController(AppDbContext db, TimeProvider clock) :
             var call = await GuestController.PublicCalls(db.Opportunities.AsNoTracking().Where(call => call.Id == id), now)
                 .SingleOrDefaultAsync(token);
             if (call is null) return Missing();
-            // The public snapshot is intentionally independent of the importer's opportunity row.
-            var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO guest."GuestDrafts" ("GuestId", "OpportunityId", "Title", "SourceName", "SourceUrl",
-                    "Content", "Version", "UpdatedAt")
-                VALUES ({GuestId}, {id}, {call.Title}, {call.SourceName}, {call.SourceUrl}, {content}, 1, {now})
-                ON CONFLICT ("GuestId", "OpportunityId") DO NOTHING
-                """, token);
+            var inserted = await CreateAsync(db, GuestId, call, content, ProposalDraft.InitialNotes, "[]", now, token);
             return inserted == 0 ? Stale() : Ok(new { version = 1, updatedAt = now });
         }
 
@@ -76,6 +81,25 @@ public sealed class GuestDraftsController(AppDbContext db, TimeProvider clock) :
         if (updated > 0) return Ok(new { version = request.Version + 1, updatedAt = now });
         return await owned.AnyAsync(token) ? Stale() : Missing();
     }
+
+    internal static IQueryable<GuestSupplement> OwnedSupplements(IQueryable<GuestSupplement> items, long guestId, long id) =>
+        items.Where(item => item.GuestId == guestId && item.OpportunityId == id);
+
+    internal static IQueryable<GuestDraft> OwnedDrafts(IQueryable<GuestDraft> drafts, long guestId) =>
+        drafts.Where(item => item.GuestId == guestId);
+
+    internal static async Task<bool> CanUseCallAsync(AppDbContext db, long guestId, long id, DateTime now, CancellationToken token) =>
+        await GuestController.PublicCalls(db.Opportunities.Where(call => call.Id == id), now).AnyAsync(token) ||
+        await OwnedDrafts(db.GuestDrafts, guestId).AnyAsync(draft => draft.OpportunityId == id, token);
+
+    internal static Task<int> CreateAsync(AppDbContext db, long guestId, GuestController.PublicCall call,
+        string content, string notes, string chat, DateTime now, CancellationToken token) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO guest."GuestDrafts" ("GuestId", "OpportunityId", "Title", "SourceName", "SourceUrl",
+                "Content", "Version", "UpdatedAt", "WorkingNotes", "ChatLog")
+            VALUES ({guestId}, {call.Id}, {call.Title}, {call.SourceName}, {call.SourceUrl}, {content}, 1, {now}, {notes}, {chat}::jsonb)
+            ON CONFLICT ("GuestId", "OpportunityId") DO NOTHING
+            """, token);
 
     private ConflictObjectResult Stale() => Conflict(new { message = "En nyare version finns sparad." });
     private NotFoundObjectResult Missing() => NotFound(new { message = "Utkastet eller utlysningen är inte tillgänglig." });

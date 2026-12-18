@@ -50,13 +50,15 @@ function needsSave(draft: Draft) {
   return draft.content !== (draft.savedContent ?? '') && (draft.version > 0 || draft.content.trim().length > 0);
 }
 
-export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbox, hidden }: {
+export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbox, hidden, guest }: {
   opportunities: ProposalCall[] | null;
   selectedId: number | null;
   onSelect: (id: number | null) => void;
   onOpenInbox: () => void;
   hidden: boolean;
+  guest: boolean;
 }) {
+  const draftApi = guest ? '/api/guest/drafts' : '/api/proposal-drafts';
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [chats, setChats] = useState<Record<number, ProposalChat>>({});
   const [view, setView] = useState<'workspace' | 'proposals' | 'library'>('workspace');
@@ -117,7 +119,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
     if (hidden) return;
     const request = new AbortController();
     setListError(false);
-    fetch('/api/proposal-drafts', { cache: 'no-store', signal: request.signal })
+    fetch(draftApi, { cache: 'no-store', signal: request.signal })
       .then(async response => {
         if (!response.ok) throw new Error();
         const rows: SavedProposal[] = await response.json();
@@ -125,14 +127,14 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
       })
       .catch(() => { if (!request.signal.aborted) setListError(true); });
     return () => request.abort();
-  }, [hidden, listRevision]);
+  }, [draftApi, hidden, listRevision]);
 
   const needsDraft = !draft || (reloadId !== null && reloadId === selectedId);
   useEffect(() => {
     if (hidden || selectedId === null || !needsDraft) return;
     const request = new AbortController();
     setLoadError(null);
-    fetch(`/api/proposal-drafts/${selectedId}`, { cache: 'no-store', signal: request.signal })
+    fetch(`${draftApi}/${selectedId}`, { cache: 'no-store', signal: request.signal })
       .then(async response => {
         if (!response.ok && response.status !== 404) throw new Error();
         const loaded: Draft = response.ok ? await response.json() : { content: '', version: 0 };
@@ -154,7 +156,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
         }
       });
     return () => request.abort();
-  }, [hidden, needsDraft, reloadId, selectedId]);
+  }, [draftApi, hidden, needsDraft, reloadId, selectedId]);
 
   useEffect(() => {
     if (!hasChanges) return;
@@ -182,7 +184,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
       }
 
       try {
-        const response = await fetch(`/api/proposal-drafts/${id}`, {
+        const response = await fetch(`${draftApi}/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ content: snapshot.content, version: snapshot.version }),
@@ -217,7 +219,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
 
     // The editor has already coalesced this snapshot. Only one versioned write runs at a time.
     void save();
-  }, [drafts, opportunities, reloadId, removing, saved, savingId]);
+  }, [draftApi, drafts, opportunities, reloadId, removing, saved, savingId]);
 
   async function remove(item: SavedProposal) {
     if (!window.confirm(`Ta bort förslaget för ”${item.title}”? Utkast, samtal och arbetsanteckningar tas bort för alla i Funding Radar.`)) return;
@@ -312,11 +314,11 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
             onClick={() => setView('workspace')}>Arbetsyta</button>}
           <button type="button" className="proposal-action" aria-current={!showWorkspace && view !== 'library' ? 'page' : undefined}
             onClick={() => setView('proposals')}>Alla förslag</button>
-          <button type="button" className="proposal-action" aria-current={view === 'library' ? 'page' : undefined}
-            onClick={() => setView('library')}>Företagsunderlag</button>
+          {!guest && <button type="button" className="proposal-action" aria-current={view === 'library' ? 'page' : undefined}
+            onClick={() => setView('library')}>Företagsunderlag</button>}
         </nav>
       </div>
-      {view === 'library' && <CompanyLibrary />}
+      {!guest && view === 'library' && <CompanyLibrary />}
       {call && <section className="proposal-workbench" hidden={!showWorkspace}>
         <header className="proposal-workbench-header">
           <div className="proposal-call">
@@ -346,7 +348,7 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
         {!draft && loadError !== call.id && <p className="proposal-load" role="status">Öppnar arbetsytan…</p>}
         {draft && <>
           <ProposalAssistant key={call.id} active={showWorkspace && pane === 'chat' && !hidden}
-            callId={call.id} draft={draft.plainText ?? ''} draftLocked={draftLocked}
+            callId={call.id} guest={guest} draft={draft.plainText ?? ''} draftLocked={draftLocked}
             readDraft={() => draftEditor.current?.getText() ?? draft.plainText ?? ''}
             turns={draft.turns ?? noTurns} chat={chats[call.id] ?? emptyProposalChat}
             onChange={update => setChats(current => ({
@@ -364,13 +366,13 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
               <h3 id="proposal-draft-title">Övningsutkast</h3>
               {!!draft.plainText?.trim() && <button type="button" className="proposal-action" onClick={() => download('pdf')}>Hämta .pdf</button>}
               {!!draft.plainText?.trim() && <button type="button" className="proposal-action" onClick={() => download('docx')}>Hämta .docx</button>}
-              <button type="button" className="proposal-action" aria-expanded={historyOpen} onClick={() => {
+              {!guest && <button type="button" className="proposal-action" aria-expanded={historyOpen} onClick={() => {
                 setHistoryOpen(open => !open);
                 if (history === null) loadHistory();
-              }}>Versioner</button>
+              }}>Versioner</button>}
               {!!exportError && <p role="alert">{exportError}</p>}
             </div>
-            {historyOpen && <>
+            {!guest && historyOpen && <>
               {!!historyError && <p role="alert">{historyError}</p>}
               {history === null && !historyError && <p className="proposal-load" role="status">Hämtar versioner…</p>}
               {history?.length ? <ul className="proposal-history">
@@ -412,12 +414,12 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
           <section className="proposal-document" hidden={pane !== 'notes'} aria-label="Arbetsanteckningar">
             {draft.notes ? <>
               <div className="proposal-document-bar">
-                <a className="proposal-action" href={`/api/proposal-drafts/${call.id}/notes`}>Hämta arbetsanteckningar .txt</a>
+                <a className="proposal-action" href={`${draftApi}/${call.id}/notes`}>Hämta arbetsanteckningar .txt</a>
               </div>
               <ProposalText text={draft.notes} />
             </> : <p>Anteckningarna visas här när assistenten har arbetat med förslaget.</p>}
           </section>
-          <Supplements key={call.id} callId={call.id} hidden={pane !== 'supplements'} />
+          <Supplements key={call.id} callId={call.id} guest={guest} hidden={pane !== 'supplements'} />
         </>}
       </section>}
       {!showWorkspace && view !== 'library' && <section className="proposal-list">
@@ -438,10 +440,10 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
                   setView('workspace');
                   setPane('chat');
                 }}>Öppna</button>
-                <button type="button" className="proposal-action" aria-label={`Ta bort förslaget för ${item.title}`}
+                {!guest && <button type="button" className="proposal-action" aria-label={`Ta bort förslaget för ${item.title}`}
                   disabled={savingId !== null || removing !== null} onClick={() => void remove(item)}>
                   {removing === item.opportunityId ? 'Tar bort…' : 'Ta bort'}
-                </button>
+                </button>}
               </div>
             </li>
           ))}
@@ -454,7 +456,8 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
 
 // User-supplied material for the call. Separate rows on the server, so neither
 // a discovery refresh nor a source edit can overwrite what the team added here.
-function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
+function Supplements({ callId, hidden, guest }: { callId: number; hidden: boolean; guest: boolean }) {
+  const endpoint = `/api/${guest ? 'guest/' : ''}opportunities/${callId}/supplements`;
   const [items, setItems] = useState<Supplement[] | null>(null);
   const [text, setText] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
@@ -465,17 +468,17 @@ function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/opportunities/${callId}/supplements`, { cache: 'no-store', signal: controller.signal })
+    fetch(endpoint, { cache: 'no-store', signal: controller.signal })
       .then(async response => {
         if (response.ok) setItems(await response.json() as Supplement[]);
         else setError('Underlagen kunde inte hämtas.');
       })
       .catch(() => { /* aborted or offline: keep the empty list */ });
     return () => controller.abort();
-  }, [callId]);
+  }, [endpoint]);
 
   async function reload() {
-    const response = await fetch(`/api/opportunities/${callId}/supplements`, { cache: 'no-store' });
+    const response = await fetch(endpoint, { cache: 'no-store' });
     if (!response.ok) throw new Error();
     setItems(await response.json() as Supplement[]);
   }
@@ -493,7 +496,7 @@ function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
           body.set('sourceUrl', sourceUrl);
           if (file) body.set('file', file);
           else body.set('text', text);
-          const response = await fetch(`/api/opportunities/${callId}/supplements`, { method: 'POST', body });
+          const response = await fetch(endpoint, { method: 'POST', body });
           if (!response.ok) {
             const result = await response.json().catch(() => null);
             throw new Error(result?.message ?? 'Underlaget kunde inte sparas.');
@@ -515,7 +518,7 @@ function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
   }
 
   async function remove(item: Supplement) {
-    const response = await fetch(`/api/opportunities/${callId}/supplements/${item.id}`, { method: 'DELETE' });
+    const response = await fetch(`${endpoint}/${item.id}`, { method: 'DELETE' });
     if (response.ok) setItems(current => current?.filter(row => row.id !== item.id) ?? null);
   }
 

@@ -60,6 +60,8 @@ public class GuestAccessTests
         await Expect(HttpMethod.Get, "/api/guest/opportunities", HttpStatusCode.Unauthorized, company);
         await Expect(HttpMethod.Get, "/api/guest/drafts", HttpStatusCode.Unauthorized, company);
         await Expect(HttpMethod.Put, "/api/guest/drafts/1", HttpStatusCode.Unauthorized, company);
+        await Expect(HttpMethod.Post, "/api/guest/drafts/1/assistant", HttpStatusCode.Unauthorized, company);
+        await Expect(HttpMethod.Get, "/api/guest/opportunities/1/supplements", HttpStatusCode.Unauthorized, company);
         using (var emptyDraft = await Send(HttpMethod.Put, "/api/guest/drafts/1", guest, """{"content":" ","version":0}"""))
             Assert.Equal(HttpStatusCode.BadRequest, emptyDraft.StatusCode);
         using (var invalidText = await Send(HttpMethod.Put, "/api/guest/drafts/1", guest, """{"content":"\u0000","version":1}"""))
@@ -74,6 +76,7 @@ public class GuestAccessTests
 
         await Expect(HttpMethod.Get, "/api/company-library/1/files/1", HttpStatusCode.Unauthorized, guest);
         await Expect(HttpMethod.Get, "/api/proposal-drafts/1", HttpStatusCode.Unauthorized, guest);
+        await Expect(HttpMethod.Post, "/api/proposal-drafts/1/assistant", HttpStatusCode.Unauthorized, guest);
         await Expect(HttpMethod.Get, "/api/opportunities/1/supplements", HttpStatusCode.Unauthorized, guest);
         await Expect(HttpMethod.Post, "/api/sources", HttpStatusCode.Unauthorized, guest);
         await Expect(HttpMethod.Delete, "/api/sources/1", HttpStatusCode.Unauthorized, guest);
@@ -148,14 +151,43 @@ public class GuestAccessTests
         var calls = GuestController.PublicCalls(rows.AsQueryable(), now).ToArray();
         Assert.Equal(new long[] { 1, 2 }, calls.Select(call => call.Id));
         using var payload = JsonDocument.Parse(JsonSerializer.Serialize(calls[0], new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-        Assert.Equal(new[] { "deadline", "deadlineDateOnly", "id", "sourceName", "sourceUrl", "title" },
+        Assert.Equal(new[] { "coFundingRate", "collaborationFacts", "deadline", "deadlineDateOnly", "description",
+                "eligibility", "fundingNote", "fundingRate", "grantAmount", "grantCurrency", "grantIsEstimate",
+                "grantMinimum", "grantScope", "id", "opensAt", "sourceName", "sourceUrl", "title" },
             payload.RootElement.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
 
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql().Options);
         var sql = GuestController.PublicCalls(db.Opportunities, now).ToQueryString();
-        Assert.DoesNotContain("\"Description\"", sql);
-        Assert.DoesNotContain("\"Eligibility\"", sql);
+        Assert.Contains("\"Description\"", sql);
+        Assert.Contains("\"Eligibility\"", sql);
         Assert.DoesNotContain("\"MatchScore\"", sql);
+        Assert.DoesNotContain("\"ReasonForMatch\"", sql);
+        Assert.DoesNotContain("\"Status\"", sql);
+    }
+
+    [Fact]
+    public void GuestGroundingUsesPublicFactsAndOnlyTheOwnersMaterialForThatCall()
+    {
+        var call = Call(10, VinnovaImporter.SourceName, VinnovaImporter.Feed + "2025-04831", DateTime.UtcNow.AddDays(1));
+        var publicCall = GuestController.PublicFacts(new[] { call }.AsQueryable()).Single();
+        var drafts = new[] {
+            new GuestDraft { GuestId = 1, OpportunityId = 10, Content = "Own draft" },
+            new GuestDraft { GuestId = 2, OpportunityId = 10, Content = "Other guest draft" },
+        }.AsQueryable();
+        var uploads = new[] {
+            new GuestSupplement { GuestId = 1, OpportunityId = 10, FileName = "villkor.docx",
+                Text = "Medfinansiering: 40 procent." },
+            new GuestSupplement { GuestId = 2, OpportunityId = 10, Text = "Other guest upload" },
+            new GuestSupplement { GuestId = 1, OpportunityId = 11, Text = "Different call upload" },
+        }.AsQueryable();
+        var draft = GuestDraftsController.OwnedDrafts(drafts, 1).Single(item => item.OpportunityId == call.Id);
+        var evidence = GuestDraftsController.OwnedSupplements(uploads, 1, call.Id);
+        using var facts = JsonDocument.Parse(ProposalAssistantController.GuestSnapshot(publicCall, draft, evidence).Details);
+        var item = Assert.Single(facts.RootElement.GetProperty("Supplements").EnumerateArray());
+        Assert.Equal("Own draft", draft.Content);
+        Assert.Equal("Officiella villkor", facts.RootElement.GetProperty("Eligibility").GetString());
+        Assert.Equal("villkor.docx", item.GetProperty("FileName").GetString());
+        Assert.Contains("40 procent", item.GetProperty("Facts").GetRawText());
     }
 
     private static Opportunity Call(long id, string source, string url, DateTime deadline,
@@ -163,6 +195,6 @@ public class GuestAccessTests
     {
         Id = id, Title = "Offentlig utlysning", SourceName = source, SourceUrl = url,
         Deadline = deadline, DeadlineDateOnly = dateOnly, SourceReference = reference,
-        Eligibility = "Internt underlag", MatchScore = 90, Status = "Applying",
+        Eligibility = "Officiella villkor", MatchScore = 90, Status = "Applying",
     };
 }

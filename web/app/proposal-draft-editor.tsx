@@ -12,7 +12,6 @@ export interface ProposalDraftEditorHandle {
   setContent: (markdown: string) => boolean;
   getText: () => string;
   getHtml: () => string;
-  flush: () => void;
 }
 
 interface PendingDraft {
@@ -97,8 +96,7 @@ export const ProposalDraftEditor = forwardRef<ProposalDraftEditorHandle, {
     },
     getText: () => editor ? draftText(editor.state.doc) : '',
     getHtml: () => editor ? getHTMLFromFragment(editor.state.doc.content, editor.state.schema) : '',
-    flush,
-  }), [editor, flush]);
+  }), [editor]);
 
   const selection = useEditorState({
     editor,
