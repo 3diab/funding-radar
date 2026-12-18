@@ -39,7 +39,12 @@ builder.Services.AddScoped<ProposalEmbeddings>();
 builder.Services.AddScoped<CompanyLibraryRetrieval>();
 builder.Services.AddScoped<ProposalCallDocuments>();
 builder.Services.AddHttpClient("ProposalCallDocuments")
-    .ConfigurePrimaryHttpMessageHandler(WebsiteSourceImporter.CreatePublicHandler);
+    .ConfigurePrimaryHttpMessageHandler(WebsiteSourceImporter.CreatePublicHandler)
+    .RemoveAllLoggers();
+builder.Services.AddScoped<WebSearch>();
+builder.Services.AddHttpClient("WebSearch", client => client.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+    .RemoveAllLoggers();
 builder.Services.AddHttpClient<EuropeanFundingImporter>(client => client.Timeout = TimeSpan.FromSeconds(25));
 builder.Services.AddHttpClient<EurostarsImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddHttpClient<FormasImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));

@@ -1,0 +1,16 @@
+use_default_settings: true
+
+search:
+  safe_search: 1
+  default_lang: "sv-SE"
+  formats:
+    - html
+    - json
+
+server:
+  limiter: false
+  public_instance: false
+
+outgoing:
+  request_timeout: 3.0
+  max_request_timeout: 8.0

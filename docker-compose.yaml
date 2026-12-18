@@ -24,6 +24,8 @@ services:
       - ProposalAi__BaseUrl=${PROPOSAL_AI_BASE_URL:-}
       - ProposalAi__ApiKey=${PROPOSAL_AI_API_KEY:-}
       - ProposalAi__Model=${PROPOSAL_AI_MODEL:-3DI-current}
+      - WebSearch__BaseUrl=${WEB_SEARCH_BASE_URL:-}
+      - WebSearch__TimeoutSeconds=${WEB_SEARCH_TIMEOUT_SECONDS:-8}
       - ProposalEmbeddings__BaseUrl=${PROPOSAL_EMBEDDINGS_BASE_URL:-}
       - ProposalEmbeddings__ApiKey=${PROPOSAL_EMBEDDINGS_API_KEY:-}
       - ProposalEmbeddings__Model=${PROPOSAL_EMBEDDINGS_MODEL:-bge-m3}
@@ -39,6 +41,16 @@ services:
     depends_on:
       - funding-radar-db
 
+  searxng:
+    image: ghcr.io/searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng-cache:/var/cache/searxng
+
 volumes:
   pgdata:
   guest-keys:
+  searxng-cache:

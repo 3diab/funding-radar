@@ -15,6 +15,8 @@ export interface ChatTurn {
   answer: string;
   draftText?: string;
   truncated?: boolean;
+  webSearched?: boolean;
+  webSearchNote?: string;
   sources?: { url: string; error?: string }[];
   company?: { kind: string; title: string; url?: string }[];
   rewriteApplied?: boolean;
@@ -115,6 +117,7 @@ export function ProposalAssistant({ active, callId, guest, draft, draftLocked, r
   undoDraft?: () => void;
   onInsert: (suggestion: string) => boolean;
 }) {
+  const [webSearch, setWebSearch] = useState(false);
   const { message, attachments } = chat;
   const [error, setError] = useState('');
   const [working, setWorking] = useState<{ kind: 'reply' | 'upload'; label: string } | null>(null);
@@ -167,6 +170,8 @@ export function ProposalAssistant({ active, callId, guest, draft, draftLocked, r
   async function send(text: string) {
     const question = text.trim();
     if (!question) return;
+    const searchThisTurn = !guest && webSearch;
+    setWebSearch(false);
     // Clear the input right away: the question is already echoed above the
     // "Arbetar med förslaget…" status, so the composer should stay empty.
     onChange(current => ({ ...current, message: '' }));
@@ -183,6 +188,7 @@ export function ProposalAssistant({ active, callId, guest, draft, draftLocked, r
           instruction: question,
           draft: currentDraft.trim() ? draftExcerpt(currentDraft) : undefined,
           attachments: attachments.length ? attachments : undefined,
+          webSearch: searchThisTurn || undefined,
         }),
         signal,
       });
@@ -261,6 +267,7 @@ export function ProposalAssistant({ active, callId, guest, draft, draftLocked, r
               <div className="proposal-answer">
                 <h3>AI-assistent</h3>
                 <ProposalText text={turn.answer} actions={!turn.draftText && addToDraft(turn.answer, index)} />
+                {turn.webSearched && <p className="proposal-source-details">{turn.webSearchNote ?? 'Sökte på webben'}</p>}
                 {turn.draftText && <section className="proposal-artifact">
                   <h4>Utkastet har uppdaterats av assistenten</h4>
                   <ProposalText text={turn.draftText} />
@@ -353,10 +360,19 @@ export function ProposalAssistant({ active, callId, guest, draft, draftLocked, r
                   onClick={chooseFile}>Bifoga fil <small>PDF, DOCX, DOTX, XLSX eller TXT · upp till 3 filer, 50 MB per fil</small></button>
               </div>
             </details>
+            {!guest && <label className="proposal-web-search">
+              <input type="checkbox" checked={webSearch} disabled={!!working || draftLocked}
+                aria-describedby={webSearch ? 'proposal-web-search-notice' : undefined}
+                onChange={event => setWebSearch(event.target.checked)} />
+              Sök på webben
+            </label>}
             {working ? <button type="button" className="proposal-send" onClick={stop} aria-label="Avbryt" title="Avbryt">■</button>
               : <button type="submit" className="proposal-send" disabled={!message.trim() || draftLocked}
                 aria-label="Skicka" title="Skicka">↑</button>}
           </div>
+          {!guest && webSearch && <small id="proposal-web-search-notice">
+            En kort version av frågan och utlysningens titel skickas till externa sökmotorer. Undvik känsliga uppgifter.
+          </small>}
         </form>
       </div>
     </section>

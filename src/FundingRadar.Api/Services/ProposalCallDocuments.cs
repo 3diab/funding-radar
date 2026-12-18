@@ -34,9 +34,9 @@ public sealed class ProposalCallDocuments(IHttpClientFactory clients, IMemoryCac
                 url.Scheme is ("http" or "https") && string.IsNullOrEmpty(url.UserInfo) ? url : null)
             .OfType<Uri>().Distinct().Take(8).ToArray();
 
-    internal Task<Document[]> ReadAsync(Uri[] links, CancellationToken token) =>
+    internal Task<Document[]> ReadAsync(Uri[] links, CancellationToken token, bool followRedirects = true) =>
         Task.WhenAll(links.OrderByDescending(url => IsDocument(url)).Take(3)
-            .Select(url => ReadAsync(url, token)));
+            .Select(url => ReadAsync(url, token, followRedirects)));
 
     internal static string Excerpt(string text, string question, int limit)
     {
@@ -55,10 +55,10 @@ public sealed class ProposalCallDocuments(IHttpClientFactory clients, IMemoryCac
     internal static string Cut(string text, int length) => text.Length <= length ? text :
         text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
 
-    private async Task<Document> ReadAsync(Uri url, CancellationToken token)
+    private async Task<Document> ReadAsync(Uri url, CancellationToken token, bool followRedirects)
     {
         if (!IsPublicSource(url)) return new(url.AbsoluteUri, null, "Automatisk läsning är inte tillgänglig för den här källan.");
-        var key = ("proposal-call-document", url.AbsoluteUri);
+        var key = ("proposal-call-document", url.AbsoluteUri, followRedirects);
         if (cache.TryGetValue(key, out string? cached) && cached is not null) return new(url.AbsoluteUri, cached, null);
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -72,7 +72,7 @@ public sealed class ProposalCallDocuments(IHttpClientFactory clients, IMemoryCac
                 using var response = await client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, budget.Token);
                 if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
                 {
-                    if (!Uri.TryCreate(address, location, out var next) || !IsPublicSource(next))
+                    if (!followRedirects || !Uri.TryCreate(address, location, out var next) || !IsPublicSource(next))
                         return new(url.AbsoluteUri, null, "Källan omdirigerar till en adress som inte kan läsas automatiskt.");
                     address = next;
                     continue;
@@ -123,7 +123,7 @@ public sealed class ProposalCallDocuments(IHttpClientFactory clients, IMemoryCac
         }
     }
 
-    private static bool IsPublicSource(Uri url) => WebsiteSourceImporter.AllowedUrl(url) &&
+    internal static bool IsPublicSource(Uri url) => WebsiteSourceImporter.AllowedUrl(url) && !url.IsLoopback &&
         (!IPAddress.TryParse(url.IdnHost, out var address) || WebsiteSourceImporter.IsPublic(address));
 
     private static bool IsDocument(Uri url) => Extension(url, null) is ".pdf" or ".docx" or ".dotx" or ".xlsx" or ".txt";
