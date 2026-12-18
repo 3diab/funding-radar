@@ -24,22 +24,25 @@ internal static class TotpService
         $"otpauth://totp/{Uri.EscapeDataString(issuer)}%3A{Uri.EscapeDataString(account)}" +
         $"?secret={secret}&issuer={Uri.EscapeDataString(issuer)}&algorithm=SHA1&digits=6&period={StepSeconds}";
 
-    internal static bool Verify(string? secret, string? code, DateTimeOffset now)
+    internal static bool Verify(string? secret, string? code, DateTimeOffset now) =>
+        MatchStep(secret, code, now).HasValue;
+
+    internal static long? MatchStep(string? secret, string? code, DateTimeOffset now)
     {
-        if (string.IsNullOrWhiteSpace(secret) || string.IsNullOrWhiteSpace(code)) return false;
+        if (string.IsNullOrWhiteSpace(secret) || string.IsNullOrWhiteSpace(code)) return null;
         code = code.Trim();
-        if (code.Length != 6 || code.Any(character => character is < '0' or > '9')) return false;
+        if (code.Length != 6 || code.Any(character => character is < '0' or > '9')) return null;
         try
         {
             var key = Decode(secret);
             var step = now.ToUnixTimeSeconds() / StepSeconds;
-            for (var drift = -1; drift <= 1; drift++)
-                if (string.Equals(Code(key, step + drift), code, StringComparison.Ordinal)) return true;
-            return false;
+            for (var drift = 1; drift >= -1; drift--)
+                if (string.Equals(Code(key, step + drift), code, StringComparison.Ordinal)) return step + drift;
+            return null;
         }
         catch (FormatException)
         {
-            return false;
+            return null;
         }
     }
 

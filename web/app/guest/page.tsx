@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Deadline } from '../deadline';
+import { GuestSignIn } from './guest-sign-in';
 
 interface PublicCall {
   id: number;
@@ -17,8 +18,19 @@ export default function GuestPage() {
   const [calls, setCalls] = useState<PublicCall[] | null>(null);
   const [status, setStatus] = useState<'loading' | 'locked' | 'open' | 'error'>('loading');
   const [logoutError, setLogoutError] = useState(false);
+  const [sessionRevision, setSessionRevision] = useState(0);
+  const invitation = useRef<string | null>(null);
 
   useEffect(() => {
+    if (invitation.current === null) {
+      invitation.current = window.location.hash.slice(1);
+      if (invitation.current)
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    }
+    if (sessionRevision === 0 && invitation.current) {
+      setStatus('locked');
+      return;
+    }
     const controller = new AbortController();
     async function load() {
       try {
@@ -36,7 +48,7 @@ export default function GuestPage() {
     }
     void load();
     return () => controller.abort();
-  }, []);
+  }, [sessionRevision]);
 
   async function logout() {
     setLogoutError(false);
@@ -54,7 +66,11 @@ export default function GuestPage() {
     <main className="shell inbox">
       <h1>Funding Radar · Gäst</h1>
       {status === 'loading' && <p role="status">Kontrollerar gäståtkomst…</p>}
-      {status === 'locked' && <p>Gäståtkomst kräver en inbjudan och en aktiv gästsession.</p>}
+      {status === 'locked' && <GuestSignIn initialInvitation={invitation.current ?? ''} onSignedIn={() => {
+        invitation.current = '';
+        setStatus('loading');
+        setSessionRevision(revision => revision + 1);
+      }} />}
       {status === 'error' && <p role="alert">Utlysningarna kunde inte hämtas. Ladda om sidan och försök igen.</p>}
       {status === 'open' && (
         <>

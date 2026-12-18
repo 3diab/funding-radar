@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,7 @@ using FundingRadar.Infrastructure.Data;
 using FundingRadar.Api.Authentication;
 using FundingRadar.Api.HostedServices;
 using FundingRadar.Api.Services;
+using FundingRadar.Core.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -42,12 +44,22 @@ builder.Services.AddHttpClient<EuropeanFundingImporter>(client => client.Timeout
 builder.Services.AddHttpClient<EurostarsImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddHttpClient<FormasImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddFundingRadarAuthentication();
+builder.Services.AddScoped<GuestAccounts>();
+builder.Services.AddSingleton<GuestSecrets>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IPasswordHasher<GuestAccount>, PasswordHasher<GuestAccount>>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.AddFixedWindowLimiter("unlock", limiter =>
     {
         limiter.PermitLimit = 12;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+    options.AddFixedWindowLimiter("guest-auth", limiter =>
+    {
+        limiter.PermitLimit = 30;
         limiter.Window = TimeSpan.FromMinutes(1);
         limiter.QueueLimit = 0;
     });
@@ -195,6 +207,7 @@ await using (var scope = app.Services.CreateAsyncScope())
         );
         """);
     await scope.ServiceProvider.GetRequiredService<SourceCatalog>().EnsureAsync(default);
+    await GuestAccounts.EnsureAsync(db);
 }
 
 if (app.Environment.IsDevelopment())

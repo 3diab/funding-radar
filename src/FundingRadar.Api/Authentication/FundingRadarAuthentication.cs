@@ -1,8 +1,11 @@
 using System;
+using System.Security.Claims;
 using System.Threading.Tasks;
+using FundingRadar.Infrastructure.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FundingRadar.Api.Authentication;
@@ -10,6 +13,7 @@ namespace FundingRadar.Api.Authentication;
 internal static class FundingRadarAuthentication
 {
     internal const string GuestScheme = "FundingRadarGuest";
+    internal const string GuestVersionClaim = "guest_session_version";
 
     internal static void AddFundingRadarAuthentication(this IServiceCollection services)
     {
@@ -19,6 +23,15 @@ internal static class FundingRadarAuthentication
             {
                 ConfigureCookie(options, "__Secure-FundingRadarGuest", "/api/guest");
                 options.SlidingExpiration = false;
+                options.Events.OnValidatePrincipal = async context =>
+                {
+                    if (!long.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ||
+                        !int.TryParse(context.Principal?.FindFirstValue(GuestVersionClaim), out var version) ||
+                        !await context.HttpContext.RequestServices.GetRequiredService<AppDbContext>().GuestAccounts
+                            .AnyAsync(guest => guest.Id == id && guest.SessionVersion == version && guest.RevokedAt == null,
+                                context.HttpContext.RequestAborted))
+                        context.RejectPrincipal();
+                };
                 options.Events.OnRedirectToAccessDenied = context =>
                 {
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;

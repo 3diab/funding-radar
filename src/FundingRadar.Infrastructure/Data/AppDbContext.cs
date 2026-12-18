@@ -17,6 +17,8 @@ public class AppDbContext : DbContext
     public DbSet<CompanyLibraryEntry> CompanyLibraryEntries { get; set; }
     public DbSet<CompanyLibraryFile> CompanyLibraryFiles { get; set; }
     public DbSet<AppUser> AppUsers { get; set; }
+    public DbSet<GuestAccount> GuestAccounts { get; set; }
+    public DbSet<GuestChallenge> GuestChallenges { get; set; }
     public DbSet<AuditEntry> AuditLogs { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -31,6 +33,11 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<CompanyLibraryFile>().HasOne<CompanyLibraryEntry>().WithMany()
             .HasForeignKey(file => file.EntryId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<AppUser>().HasIndex(user => user.Email).IsUnique();
+        modelBuilder.Entity<GuestAccount>().ToTable("GuestAccounts", "guest").HasIndex(user => user.Email).IsUnique();
+        var challenge = modelBuilder.Entity<GuestChallenge>().ToTable("GuestChallenges", "guest");
+        challenge.HasIndex(item => item.TokenHash).IsUnique();
+        challenge.HasIndex(item => new { item.Email, item.CreatedAt });
+        challenge.HasIndex(item => new { item.InvitedBy, item.CreatedAt });
         var delivery = modelBuilder.Entity<DigestDelivery>();
         delivery.HasKey(row => new { row.RecipientId, row.WeekEnd });
         delivery.HasOne<DigestRecipient>().WithMany().HasForeignKey(row => row.RecipientId);

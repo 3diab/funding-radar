@@ -55,5 +55,5 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: retrieval eval
-        run: dotnet test src/FundingRadar.Tests/FundingRadar.Tests.csproj -c Release --nologo --filter RetrievalEvalTests
+      - name: PostgreSQL integration tests
+        run: dotnet test src/FundingRadar.Tests/FundingRadar.Tests.csproj -c Release --nologo --filter 'FullyQualifiedName~RetrievalEvalTests|FullyQualifiedName~GuestAccountEvalTests'

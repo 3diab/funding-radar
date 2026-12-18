@@ -32,6 +32,8 @@ public class GuestAccessTests
         builder.Services.AddSingleton<SupabaseIdentity>();
         builder.Services.AddDbContext<AppDbContext>();
         builder.Services.AddFundingRadarAuthentication();
+        builder.Services.PostConfigure<CookieAuthenticationOptions>(FundingRadarAuthentication.GuestScheme,
+            options => options.Events.OnValidatePrincipal = _ => Task.CompletedTask);
         await using var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
@@ -67,6 +69,7 @@ public class GuestAccessTests
         await Expect(HttpMethod.Post, "/api/sources", HttpStatusCode.Unauthorized, guest);
         await Expect(HttpMethod.Delete, "/api/sources/1", HttpStatusCode.Unauthorized, guest);
         await Expect(HttpMethod.Post, "/api/opportunities/refresh", HttpStatusCode.Unauthorized, guest);
+        await Expect(HttpMethod.Post, "/api/guest-invitations", HttpStatusCode.Unauthorized, guest);
 
         using var guestLogout = await Send(HttpMethod.Delete, "/api/guest", both);
         Assert.Equal(HttpStatusCode.NoContent, guestLogout.StatusCode);

@@ -9,6 +9,7 @@ import { Digest } from './digest';
 import { ProposalStudio } from './proposal-studio';
 import { ManualCallDialog } from './manual-call-dialog';
 import { Deadline, deadlineFormat } from './deadline';
+import { GuestInvitations } from './guest-invitations';
 
 interface Opportunity {
   id: number;
@@ -549,7 +550,7 @@ function InboxMultiSelect<T extends string>({ label, groupLabel, options, select
 }
 
 function Portal({ lock }: { lock: () => void }) {
-  const [tab, setTab] = useState<'inbox' | 'sources' | 'digest' | 'proposals'>('inbox');
+  const [tab, setTab] = useState<'inbox' | 'sources' | 'digest' | 'proposals' | 'guests'>('inbox');
   const [proposalCallId, setProposalCallId] = useState<number | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState(false);
@@ -719,6 +720,8 @@ function Portal({ lock }: { lock: () => void }) {
                 onClick={() => setTab('digest')}>Veckomejl</button>
               <button type="button" aria-current={tab === 'sources' ? 'page' : undefined}
                 onClick={() => setTab('sources')}>Källor</button>
+              <button type="button" aria-current={tab === 'guests' ? 'page' : undefined}
+                onClick={() => setTab('guests')}>Gäster</button>
               <button type="button" onClick={lock} aria-label="Lås Funding Radar" title="Lås Funding Radar">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
@@ -738,6 +741,7 @@ function Portal({ lock }: { lock: () => void }) {
 
       {tab === 'sources' && <Sources onKeywordsChanged={retry} />}
       {tab === 'digest' && <Digest />}
+      {tab === 'guests' && <GuestInvitations />}
       <ProposalStudio opportunities={opportunities} selectedId={proposalCallId} onSelect={setProposalCallId}
         onOpenInbox={showInbox} hidden={tab !== 'proposals'} />
       <main className="shell inbox" hidden={tab !== 'inbox'}>
