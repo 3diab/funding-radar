@@ -163,9 +163,12 @@ public class OpportunitiesController : ControllerBase
     public async Task<IActionResult> GetSupplements(long id, CancellationToken cancellationToken)
     {
         if (!await _db.Opportunities.AnyAsync(o => o.Id == id, cancellationToken)) return NotFound();
-        return Ok(await _db.OpportunitySupplements.AsNoTracking().Where(s => s.OpportunityId == id)
+        var items = await _db.OpportunitySupplements.AsNoTracking().Where(s => s.OpportunityId == id)
             .OrderBy(s => s.AddedAt)
-            .Select(s => new { s.Id, s.Text, s.SourceUrl, s.AddedBy, s.AddedAt }).ToListAsync(cancellationToken));
+            .Select(s => new { s.Id, s.Text, s.FileName, s.Facts, s.SourceUrl, s.AddedBy, s.AddedAt })
+            .ToListAsync(cancellationToken);
+        return Ok(items.Select(s => new { s.Id, s.Text, s.FileName, s.SourceUrl, s.AddedBy, s.AddedAt,
+            Facts = SupplementFacts.Read(s.Facts, s.Text) }));
     }
 
     public sealed record SupplementUpdate(string? Text, string? SourceUrl);
@@ -179,34 +182,44 @@ public class OpportunitiesController : ControllerBase
     {
         if (!await _db.Opportunities.AnyAsync(o => o.Id == id, cancellationToken))
             return NotFound(new { message = "Utlysningen finns inte längre." });
+        Uri? source = null;
+        if (!string.IsNullOrWhiteSpace(request.SourceUrl) && !TryManualUrl(request.SourceUrl, out source))
+            return BadRequest(new { message = "Ange en giltig källadress (http eller https)." });
         var text = request.Text?.Trim() ?? "";
-        if (file is { Length: > 0 })
+        string? fileName = null;
+        if (file is not null)
         {
             var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
             var extension = Path.GetExtension(name).ToLowerInvariant();
-            if (extension is not (".pdf" or ".docx" or ".txt"))
+            if (file.Length == 0 || name.Length is 0 or > 255 || name.Any(char.IsControl) ||
+                extension is not (".pdf" or ".docx" or ".txt"))
                 return BadRequest(new { message = "Välj en PDF-, Word- eller textfil." });
             await using var stream = file.OpenReadStream();
             var data = new byte[(int)file.Length];
             await stream.ReadExactlyAsync(data.AsMemory(), cancellationToken);
+            if (extension != ".txt" && !CompanyLibraryFilesController.MatchesFormat(name, data))
+                return BadRequest(new { message = $"”{name}” har ett ogiltigt filformat." });
             try
             {
                 text = extension == ".txt"
                     ? new UTF8Encoding(false, true).GetString(data).Trim()
                     : (await LibraryAttachmentText.ReadAsync(name, data, cancellationToken)).Trim();
+                fileName = name;
             }
             catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
             {
                 return UnprocessableEntity(new { message = $"Texten i ”{name}” kunde inte läsas." });
             }
         }
-        if (text.Length is 0 or > 200_000)
+        if (text.Length is 0 or > 200_000 || text.Contains('\0'))
             return BadRequest(new { message = "Klistra in text eller välj en fil. Högst 200 000 tecken." });
         var supplement = new OpportunitySupplement
         {
             OpportunityId = id,
             Text = text,
-            SourceUrl = string.IsNullOrWhiteSpace(request.SourceUrl) ? null : request.SourceUrl.Trim(),
+            FileName = fileName,
+            Facts = JsonSerializer.Serialize(SupplementFacts.Extract(text), SupplementFacts.Json),
+            SourceUrl = source?.AbsoluteUri,
             AddedBy = User.FindFirst(ClaimTypes.Email)?.Value ?? "okänd",
         };
         _db.OpportunitySupplements.Add(supplement);

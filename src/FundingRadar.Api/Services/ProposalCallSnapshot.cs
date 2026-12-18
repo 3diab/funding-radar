@@ -12,7 +12,11 @@ namespace FundingRadar.Api.Services;
 
 internal sealed record ProposalCallSnapshot(string Title, string SourceName, string Description, string Details)
 {
-    private const string Fields = """
+    private static readonly string Fields = BuildFields("""left(s."Text", 2000)""");
+    private static readonly string LiveFields = BuildFields(
+        """CASE WHEN s."Facts" IS NULL THEN s."Text" ELSE left(s."Text", 2000) END""");
+
+    private static string BuildFields(string supplementText) => $$"""
         jsonb_strip_nulls(jsonb_build_object(
             'SourceUrl', NULLIF(o."SourceUrl", ''), 'Reference', NULLIF(o."SourceReference", ''),
             'Deadline', CASE WHEN o."DeadlineDateOnly" THEN to_char(o."Deadline" AT TIME ZONE 'UTC', 'YYYY-MM-DD')
@@ -23,12 +27,15 @@ internal sealed record ProposalCallSnapshot(string Title, string SourceName, str
             'GrantMaximum', o."GrantAmount", 'GrantMinimum', o."GrantMinimum",
             'Currency', o."GrantCurrency", 'GrantIsEstimate', o."GrantIsEstimate",
             'FundingRatePercent', o."FundingRate", 'CoFundingRatePercent', o."CoFundingRate",
-            'Supplements', (SELECT jsonb_agg(jsonb_build_object('AddedBy', s."AddedBy", 'AddedAt', s."AddedAt", 'Text', left(s."Text", 2000)) ORDER BY s."AddedAt") FROM "OpportunitySupplements" s WHERE s."OpportunityId" = o."Id")))
+            'Supplements', (SELECT jsonb_agg(jsonb_build_object(
+                'FileName', s."FileName", 'SourceUrl', s."SourceUrl", 'AddedBy', s."AddedBy", 'AddedAt', s."AddedAt",
+                'Facts', s."Facts", 'Text', {{supplementText}}) ORDER BY s."AddedAt", s."Id")
+                FROM "OpportunitySupplements" s WHERE s."OpportunityId" = o."Id")))
         """;
 
     internal static async Task<ProposalCallSnapshot?> ReadAsync(AppDbContext db, long id, CancellationToken token) =>
         await db.Database.SqlQueryRaw<ProposalCallSnapshot>(
-            """SELECT o."Title", o."SourceName", o."Description", (""" + Fields +
+            """SELECT o."Title", o."SourceName", o."Description", (""" + LiveFields +
             """)::text AS "Details" FROM "Opportunities" o WHERE o."Id" = {0}""", id).SingleOrDefaultAsync(token)
         ?? await db.ProposalDrafts.AsNoTracking().Where(draft => draft.OpportunityId == id)
             .Select(draft => new ProposalCallSnapshot(draft.Title, draft.SourceName, draft.Description, draft.CallDetails))

@@ -10,6 +10,7 @@ import { ProposalStudio } from './proposal-studio';
 import { ManualCallDialog } from './manual-call-dialog';
 import { Deadline, deadlineFormat } from './deadline';
 import { GuestInvitations } from './guest-invitations';
+import { SupplementEvidence, type Supplement } from './supplement-evidence';
 
 interface Opportunity {
   id: number;
@@ -171,8 +172,7 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
     publicUrl: string | null;
   } | null>(null);
   const [requirementsDone, setRequirementsDone] = useState(false);
-  const [supplements, setSupplements] = useState<
-    { id: number; text: string; sourceUrl: string | null; addedBy: string; addedAt: string }[]>([]);
+  const [supplements, setSupplements] = useState<Supplement[]>([]);
   const [savingStatus, setSavingStatus] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const source = sourceLink(opportunity.sourceUrl);
@@ -315,16 +315,6 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
           <section className="details-panel">
             <h3>Vem kan söka och vilka parter krävs?</h3>
             <CollaborationFacts facts={opportunity.collaborationFacts} />
-            {supplements.length > 0 && <ul className="details-supplements">
-              {supplements.map(item => (
-                <li key={item.id}>
-                  <span>{item.addedBy} · {new Date(item.addedAt).toLocaleString('sv-SE', {
-                    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm',
-                  })}{item.sourceUrl && <> · <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer">Källa ↗</a></>}</span>
-                  <p>{item.text.length > 240 ? `${item.text.slice(0, 240)}…` : item.text}</p>
-                </li>
-              ))}
-            </ul>}
             <p className="details-description">{opportunity.eligibility || requirements?.eligibility ||
               (opportunity.requiresSignIn ? 'Logga in hos källan för att läsa de fullständiga ansökningsvillkoren.' : null) || (!isVinnovaData || requirementsDone
               ? 'Villkoren kunde inte hämtas till detaljvyn. Läs dem hos källan.'
@@ -336,6 +326,12 @@ function OpportunityDetails({ opportunity, onClose, onStatusSaved, onStartPropos
             )}
           </section>
         </div>
+        {supplements.length > 0 && <section>
+          <h3>Kompletterande underlag</h3>
+          <ul className="details-supplements">
+            {supplements.map(item => <li key={item.id}><SupplementEvidence item={item} /></li>)}
+          </ul>
+        </section>}
         {requirements && requirements.formal.length > 0 && (
           <section>
             <h3>Formella krav</h3>

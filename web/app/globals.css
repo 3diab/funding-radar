@@ -1221,3 +1221,6 @@ time,
 .details-supplements li { padding: 8px 0; border-top: 1px solid var(--linje, #dde7e6); }
 .details-supplements li span { color: var(--dis, #5e5b55); font-size: .8125rem; }
 .details-supplements li p { margin: 4px 0 0; white-space: pre-wrap; }
+.supplement-facts { margin: 8px 0; overflow-wrap: anywhere; }
+.supplement-facts dt { font-weight: 600; margin-top: 6px; }
+.supplement-facts dd { margin: 0 0 4px; }

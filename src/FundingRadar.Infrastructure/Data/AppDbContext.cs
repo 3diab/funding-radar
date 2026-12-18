@@ -27,6 +27,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<FundingSource>().HasIndex(source => source.Url).IsUnique();
         modelBuilder.Entity<OpportunitySupplement>().HasOne<Opportunity>().WithMany()
             .HasForeignKey(supplement => supplement.OpportunityId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<OpportunitySupplement>().Property(supplement => supplement.Facts).HasColumnType("jsonb");
         modelBuilder.Entity<DigestRecipient>().HasIndex(recipient => recipient.Email).IsUnique();
         var draft = modelBuilder.Entity<ProposalDraft>();
         draft.HasKey(item => item.OpportunityId);

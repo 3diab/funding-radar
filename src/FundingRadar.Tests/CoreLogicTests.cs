@@ -4,9 +4,46 @@ using FundingRadar.Api.Controllers;
 using FundingRadar.Api.HostedServices;
 using FundingRadar.Api.Services;
 using FundingRadar.Core.Models;
+using System.IO.Compression;
 using Xunit;
 
 namespace FundingRadar.Tests;
+
+public class SupplementExtractionTests
+{
+    [Fact]
+    public async Task ExtractsCallFactsFromDocumentBeyondTheFirstPageOfText()
+    {
+        using var buffer = new MemoryStream();
+        using (var document = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        using (var writer = new StreamWriter(document.CreateEntry("word/document.xml").Open()))
+        {
+            writer.Write($"""
+                <document>
+                  <p><t>{new string('x', 2400)}</t></p>
+                  <p><t>Opening: 12 February 2027</t></p>
+                  <p><t>Deadline for submission: 9 April 2027 at 17:00 CET</t></p>
+                  <p><t>Maximum grant: EUR 200 000 and co-funding of at least 40%.</t></p>
+                  <p><t>Eligible applicants: Swedish SMEs.</t></p>
+                  <p><t>Consortium composition: at least three organisations from two countries.</t></p>
+                  <p><t>Submit via the portal and include mandatory annexes.</t></p>
+                </document>
+                """);
+        }
+
+        var text = await LibraryAttachmentText.ReadAsync("call.docx", buffer.ToArray(), default);
+        var facts = SupplementFacts.Extract(text);
+        var stored = System.Text.Json.JsonSerializer.Serialize(facts, SupplementFacts.Json);
+        var saved = SupplementFacts.Read(stored, "");
+
+        Assert.Contains(saved, item => item.Category == "opening" && item.Text.Contains("12 February"));
+        Assert.Contains(saved, item => item.Category == "deadline" && item.Text.Contains("17:00 CET"));
+        Assert.Contains(saved, item => item.Category == "funding" && item.Text.Contains("EUR 200 000") && item.Text.Contains("40%"));
+        Assert.Contains(saved, item => item.Category == "eligibility" && item.Text.Contains("Swedish SMEs"));
+        Assert.Contains(saved, item => item.Category == "partners" && item.Text.Contains("three organisations from two countries"));
+        Assert.Contains(saved, item => item.Category == "application" && item.Text.Contains("mandatory annexes"));
+    }
+}
 
 public class DiscoveryCleanupTests
 {

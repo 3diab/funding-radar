@@ -8,6 +8,7 @@ import { ProposalDraftEditor, type ProposalDraftEditorHandle } from './proposal-
 import { draftContentLimit, storeDraftHtml } from './proposal-draft-format';
 import { downloadProposal } from './proposal-draft-download';
 import { ProposalText } from './proposal-text';
+import { SupplementEvidence, type Supplement } from './supplement-evidence';
 
 interface ProposalCall {
   id: number;
@@ -451,15 +452,14 @@ export function ProposalStudio({ opportunities, selectedId, onSelect, onOpenInbo
   );
 }
 
-type Supplement = { id: number; text: string; sourceUrl: string | null; addedBy: string; addedAt: string };
-
 // User-supplied material for the call. Separate rows on the server, so neither
 // a discovery refresh nor a source edit can overwrite what the team added here.
 function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
   const [items, setItems] = useState<Supplement[] | null>(null);
   const [text, setText] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
 
@@ -476,28 +476,40 @@ function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
 
   async function reload() {
     const response = await fetch(`/api/opportunities/${callId}/supplements`, { cache: 'no-store' });
-    if (response.ok) setItems(await response.json() as Supplement[]);
+    if (!response.ok) throw new Error();
+    setItems(await response.json() as Supplement[]);
   }
 
   async function add(event: FormEvent) {
     event.preventDefault();
     setPending(true);
     setError('');
+    const failedFiles: File[] = [];
+    const errors: string[] = [];
     try {
-      const body = new FormData();
-      body.set('text', text);
-      body.set('sourceUrl', sourceUrl);
-      if (file) body.set('file', file);
-      const response = await fetch(`/api/opportunities/${callId}/supplements`, { method: 'POST', body });
-      if (!response.ok) {
-        setError((await response.json() as { message?: string }).message ?? 'Underlaget kunde inte sparas.');
-        return;
+      for (const file of [...files, ...(text.trim() ? [null] : [])]) {
+        try {
+          const body = new FormData();
+          body.set('sourceUrl', sourceUrl);
+          if (file) body.set('file', file);
+          else body.set('text', text);
+          const response = await fetch(`/api/opportunities/${callId}/supplements`, { method: 'POST', body });
+          if (!response.ok) {
+            const result = await response.json().catch(() => null);
+            throw new Error(result?.message ?? 'Underlaget kunde inte sparas.');
+          }
+          if (!file) setText('');
+        } catch (problem) {
+          if (file) failedFiles.push(file);
+          errors.push(`${file?.name ?? 'Inklistrad text'}: ${problem instanceof Error ? problem.message : 'Underlaget kunde inte sparas.'}`);
+        }
       }
-      setText('');
-      setSourceUrl('');
-      setFile(null);
-      await reload();
+      setFiles(failedFiles);
+      if (fileInput.current) fileInput.current.value = '';
+      if (!errors.length) setSourceUrl('');
+      await reload().catch(() => errors.push('Underlagslistan kunde inte uppdateras. Ladda om sidan.'));
     } finally {
+      setError(errors.join(' '));
       setPending(false);
     }
   }
@@ -517,14 +529,8 @@ function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
         {items.length > 0 && <ul className="proposal-supplements">
           {items.map(item => (
             <li key={item.id}>
-              <div>
-                <span>{item.addedBy} · {new Date(item.addedAt).toLocaleString('sv-SE', {
-                  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm',
-                })}</span>
-                {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer">Källa ↗</a>}
-                <p>{item.text.length > 300 ? `${item.text.slice(0, 300)}…` : item.text}</p>
-              </div>
-              <button type="button" className="proposal-action" onClick={() => void remove(item)}>Ta bort</button>
+              <SupplementEvidence item={item} />
+              <button type="button" className="proposal-action" disabled={pending} onClick={() => void remove(item)}>Ta bort</button>
             </li>
           ))}
         </ul>}
@@ -532,16 +538,18 @@ function Supplements({ callId, hidden }: { callId: number; hidden: boolean }) {
           inte av kommande söksvep.</p>}
       </>}
       <form className="supplement-form" onSubmit={add}>
-        <textarea rows={3} value={text} onChange={event => setText(event.target.value)}
+        <textarea rows={3} value={text} disabled={pending} onChange={event => setText(event.target.value)}
           placeholder="Klistra in text från utlysningen, handledningen eller mejlen…" />
         <div className="supplement-form-row">
-          <input type="url" value={sourceUrl} onChange={event => setSourceUrl(event.target.value)}
+          <input type="url" value={sourceUrl} disabled={pending} onChange={event => setSourceUrl(event.target.value)}
             placeholder="Källans URL (valfritt)" />
-          <input type="file" accept=".pdf,.docx,.txt" onChange={event => setFile(event.target.files?.[0] ?? null)} />
-          <button type="submit" className="proposal-action" disabled={pending || (!text.trim() && !file)}>
+          <input ref={fileInput} type="file" multiple accept=".pdf,.docx,.txt" disabled={pending}
+            aria-label="Välj underlagsfiler" onChange={event => setFiles(Array.from(event.target.files ?? []))} />
+          <button type="submit" className="proposal-action" disabled={pending || (!text.trim() && !files.length)}>
             {pending ? 'Sparar…' : 'Lägg till'}
           </button>
         </div>
+        {!!files.length && <p>Valda filer: {files.map(file => file.name).join(', ')}</p>}
       </form>
     </section>
   );

@@ -189,6 +189,9 @@ await using (var scope = app.Services.CreateAsyncScope())
         );
         CREATE INDEX IF NOT EXISTS "IX_OpportunitySupplements_OpportunityId"
             ON "OpportunitySupplements" ("OpportunityId");
+        ALTER TABLE "OpportunitySupplements"
+            ADD COLUMN IF NOT EXISTS "FileName" text,
+            ADD COLUMN IF NOT EXISTS "Facts" jsonb;
         DO $$
         BEGIN
             IF NOT EXISTS (
