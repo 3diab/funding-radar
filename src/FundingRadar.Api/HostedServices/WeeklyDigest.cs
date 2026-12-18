@@ -14,6 +14,20 @@ namespace FundingRadar.Api.HostedServices;
 
 public class WeeklyDigest(DigestMail mail, IServiceScopeFactory scopes, ILogger<WeeklyDigest> logger) : BackgroundService
 {
+    internal static IQueryable<DigestOpportunity> Upcoming(AppDbContext db, DateTime utcNow)
+    {
+        // Calls the team actively works on must not leave the digest just because
+        // they were created weeks ago: list deadlines within the next 14 days.
+        var today = DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(utcNow, DigestMail.Stockholm).Date, DateTimeKind.Utc);
+        var horizon = today.AddDays(14);
+        return db.Opportunities.AsNoTracking()
+            .Where(item => (item.Status == "Pursue" || item.Status == "SeekingPartner" || item.Status == "Applying")
+                && item.Deadline != null && item.Deadline >= today && item.Deadline < horizon
+                && item.SourceName != "STIM (mock)")
+            .OrderBy(item => item.Deadline)
+            .Select(item => new DigestOpportunity(item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.DeadlineDateOnly, item.MatchScore));
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!mail.Configured)
@@ -50,7 +64,8 @@ public class WeeklyDigest(DigestMail mail, IServiceScopeFactory scopes, ILogger<
             .OrderByDescending(item => item.MatchScore).ThenBy(item => item.Title)
             .Select(item => new DigestOpportunity(item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.DeadlineDateOnly, item.MatchScore))
             .ToListAsync(cancellationToken);
-        var content = DigestContent.Create(since, cutoff, rows);
+        var upcoming = await Upcoming(db, cutoff).ToListAsync(cancellationToken);
+        var content = DigestContent.Create(since, cutoff, rows, upcoming: upcoming);
 
         foreach (var id in recipientIds)
             await SendToRecipientAsync(db, id, cutoff, content, cancellationToken);

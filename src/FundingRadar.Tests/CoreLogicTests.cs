@@ -235,3 +235,22 @@ public class CollaborationLabelTests
     public void StoredFormatBecomesTheBadgeLabel(string facts, string label)
         => Assert.Equal(label, OpportunitiesController.CollaborationLabel(facts));
 }
+
+public class DigestUpcomingTests
+{
+    [Fact]
+    public void UpcomingDeadlinesRenderEvenWithoutNewCalls()
+    {
+        var since = new DateTime(2026, 12, 7, 0, 0, 0, DateTimeKind.Utc);
+        var cutoff = new DateTime(2026, 12, 13, 21, 0, 0, DateTimeKind.Utc);
+        var upcoming = new[]
+        {
+            new DigestOpportunity("Gammal men aktuell utlysning", "Vinnova", null,
+                new DateTime(2026, 12, 17, 16, 0, 0, DateTimeKind.Utc), false, 80),
+        };
+        var content = DigestContent.Create(since, cutoff, Array.Empty<DigestOpportunity>(), upcoming: upcoming);
+        Assert.Contains("KOMMANDE DEADLINES", content.PlainText);
+        Assert.Contains("17 dec. kl. 17:00", content.PlainText);
+        Assert.Contains("Kommande deadlines", content.Html);
+    }
+}

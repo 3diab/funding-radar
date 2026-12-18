@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Mail;
 using System.Threading;
 using System.Threading.Tasks;
+using FundingRadar.Api.HostedServices;
 using FundingRadar.Api.Services;
 using FundingRadar.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -69,7 +70,8 @@ public class DigestController(AppDbContext db, DigestMail mail) : ControllerBase
             .Select(item => new DigestOpportunity(item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.DeadlineDateOnly, item.MatchScore))
             .ToListAsync(cancellationToken);
 
-        var content = DigestContent.Create(since, cutoff, opportunities, test: true);
+        var upcoming = await WeeklyDigest.Upcoming(db, DateTime.UtcNow).ToListAsync(cancellationToken);
+        var content = DigestContent.Create(since, cutoff, opportunities, test: true, upcoming: upcoming);
         foreach (var recipient in recipients)
             await mail.SendAsync(recipient.Email, content, cancellationToken);
 

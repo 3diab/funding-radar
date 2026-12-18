@@ -18,7 +18,8 @@ internal sealed record DigestContent(string Subject, string PlainText, string Ht
     private static readonly CultureInfo Swedish = CultureInfo.GetCultureInfo("sv-SE");
 
     internal static DigestContent Create(DateTime since, DateTime cutoff,
-        IReadOnlyList<DigestOpportunity> opportunities, bool test = false)
+        IReadOnlyList<DigestOpportunity> opportunities, bool test = false,
+        IReadOnlyList<DigestOpportunity>? upcoming = null)
     {
         var localStart = TimeZoneInfo.ConvertTimeFromUtc(since, DigestMail.Stockholm);
         var localEnd = TimeZoneInfo.ConvertTimeFromUtc(cutoff, DigestMail.Stockholm);
@@ -70,6 +71,32 @@ internal sealed record DigestContent(string Subject, string PlainText, string Ht
             if (url != null)
                 cards.Append($"""<p style="margin:10px 0 0;font-size:14px"><a href="{Encode(url)}" style="color:#1f4e5a;font-weight:bold">Öppna hos {Encode(item.SourceName)}</a></p>""");
             cards.Append("</td></tr></table>");
+        }
+
+        if (upcoming is { Count: > 0 })
+        {
+            string? When(DigestOpportunity item) => item.Deadline is DateTime value
+                ? TimeZoneInfo.ConvertTimeFromUtc(value, DigestMail.Stockholm)
+                    .ToString(item.DeadlineDateOnly ? "d MMM" : "d MMM 'kl.' HH:mm", Swedish)
+                : null;
+
+            plain.AppendLine("KOMMANDE DEADLINES");
+            foreach (var item in upcoming)
+                plain.AppendLine($"- {item.Title} ({item.SourceName}): {When(item) ?? "okänd dag"}");
+            plain.AppendLine();
+
+            cards.Append($"""
+                <h2 style="margin:26px 0 10px;color:#1f4e5a;font-size:22px;line-height:1.25">Kommande deadlines</h2>
+            """);
+            foreach (var item in upcoming)
+                cards.Append($"""
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #dde7e6">
+                      <tr><td style="padding:14px 0;color:#1e222a;font-family:Arial,sans-serif">
+                        <p style="margin:0;color:#5e5b55;font-size:13px;font-weight:bold">{Encode(item.SourceName)} · {Encode(When(item) ?? "okänd dag")}</p>
+                        <h3 style="margin:4px 0 0;color:#1f4e5a;font-size:17px;line-height:1.35">{Encode(item.Title)}</h3>
+                      </td></tr>
+                    </table>
+                """);
         }
 
         plain.AppendLine($"Öppna inkorgen: {Inbox}");
