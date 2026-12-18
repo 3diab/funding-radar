@@ -1187,3 +1187,21 @@ time,
   color: var(--papper);
 }
 .source-list .recipient-address { color: var(--grafit); overflow-wrap: anywhere; min-width: 0; }
+
+/* Manual call dialog: form fields on top of the existing details-dialog shell. */
+.manual-call-form { display: grid; gap: 12px; }
+.manual-call-form label { display: grid; gap: 4px; font-weight: 600; }
+.manual-call-form input, .manual-call-form textarea {
+  font: inherit; color: var(--grafit); background: var(--papper);
+  border: 1px solid var(--dis); border-radius: .375rem; padding: .375rem .625rem; width: 100%;
+}
+.manual-call-form textarea { resize: vertical; }
+.manual-call-url { display: flex; gap: 8px; align-items: stretch; }
+.manual-call-url input { flex: 1; min-width: 0; }
+.manual-call-modes { display: flex; gap: 8px; }
+.manual-call-mode {
+  font: inherit; cursor: pointer; border: 1px solid var(--dis); border-radius: 999px;
+  background: var(--papper); color: var(--grafit); padding: 4px 12px;
+}
+.manual-call-mode.active { background: var(--fjord); color: var(--papper); border-color: var(--fjord); }
+.manual-call-actions { display: flex; justify-content: flex-end; }

@@ -7,6 +7,7 @@ import { AccessGate } from './access-gate';
 import { Sources } from './sources';
 import { Digest } from './digest';
 import { ProposalStudio } from './proposal-studio';
+import { ManualCallDialog } from './manual-call-dialog';
 
 interface Opportunity {
   id: number;
@@ -500,6 +501,7 @@ function Portal({ lock }: { lock: () => void }) {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Opportunity | null>(null);
+  const [addingCall, setAddingCall] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState('');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'score', dir: 'desc' });
@@ -711,6 +713,9 @@ function Portal({ lock }: { lock: () => void }) {
                   options={statusOptions.map(value => ({ value, label: statuses[value] }))}
                   selected={visibleStatuses} onChange={setVisibleStatuses} />
               )}
+              <button type="button" className="refresh-button" onClick={() => setAddingCall(true)}>
+                + Lägg till utlysning
+              </button>
               <button type="button" className="refresh-button" onClick={refresh}
                 disabled={refreshing || (!opportunities && !error)}>
                 <span aria-hidden="true">↻</span> {refreshing ? 'Söker…' : 'Uppdatera'}
@@ -775,6 +780,13 @@ function Portal({ lock }: { lock: () => void }) {
           setTab('proposals');
           window.scrollTo(0, 0);
         }} />}
+      {addingCall && <ManualCallDialog onClose={() => setAddingCall(false)} onCreated={id => {
+        setAddingCall(false);
+        setProposalCallId(id);
+        setTab('proposals');
+        setAttempt(previous => previous + 1);
+        window.scrollTo(0, 0);
+      }} />}
     </>
   );
 }

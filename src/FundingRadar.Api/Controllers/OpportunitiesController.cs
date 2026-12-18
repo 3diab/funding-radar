@@ -1,4 +1,7 @@
+#nullable enable
+
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -67,6 +70,94 @@ public class OpportunitiesController : ControllerBase
     }
 
     public sealed record StatusUpdate(string Status);
+
+    internal static bool TryManualUrl(string? raw, out Uri url)
+    {
+        url = null!;
+        if (string.IsNullOrWhiteSpace(raw) || raw.Length > 2_000) return false;
+        if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var parsed)) return false;
+        if (parsed.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(parsed.UserInfo)) return false;
+        url = parsed;
+        return true;
+    }
+
+    /// <summary>Reads the text behind a pasted link so the form can prefill.</summary>
+    [HttpPost("prefill")]
+    [Consumes("application/json")]
+    [RequestSizeLimit(4_000)]
+    public async Task<IActionResult> Prefill(ManualUrl request, [FromServices] ProposalCallDocuments documents,
+        CancellationToken cancellationToken)
+    {
+        if (!TryManualUrl(request.Url, out var url))
+            return BadRequest(new { message = "Ange en giltig URL (http eller https)." });
+        var document = (await documents.ReadAsync([url], cancellationToken)).FirstOrDefault();
+        return Ok(new
+        {
+            text = document?.Text is { } text ? text.Length > 4_000 ? text[..4_000] : text : null,
+            error = document?.Error,
+        });
+    }
+
+    /// <summary>Creates a call the discovery sources missed, so the studio can work on it.</summary>
+    [HttpPost]
+    [Consumes("application/json")]
+    public async Task<IActionResult> Create(ManualCall request, [FromServices] MatchingService matching,
+        CancellationToken cancellationToken)
+    {
+        var title = request.Title?.Trim();
+        if (string.IsNullOrWhiteSpace(title) || title.Length > 500 || title.Any(char.IsControl))
+            return BadRequest(new { message = "Ange en titel på högst 500 tecken." });
+        var hasUrl = !string.IsNullOrWhiteSpace(request.Url);
+        Uri? url = null;
+        if (hasUrl)
+        {
+            if (!TryManualUrl(request.Url, out var parsed))
+                return BadRequest(new { message = "Ange en giltig URL (http eller https)." });
+            url = parsed;
+        }
+        if (TooLong(request.Description, 20_000) || TooLong(request.Eligibility, 4_000) ||
+            TooLong(request.Scope, 4_000) || TooLong(request.FundingNote, 4_000))
+            return BadRequest(new { message = "Ett av fälten är för långt. Korta ner beskrivningen." });
+        DateTime? deadline = null;
+        var dateOnly = false;
+        if (!string.IsNullOrWhiteSpace(request.Deadline))
+        {
+            if (DateTime.TryParseExact(request.Deadline.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var day))
+                deadline = day;
+            else if (DateTime.TryParse(request.Deadline.Trim(), CultureInfo.InvariantCulture,
+                     DateTimeStyles.AssumeUniversal, out var full))
+                deadline = full;
+            else return BadRequest(new { message = "Sista ansökningsdag har ett okänt format." });
+        }
+        var absolute = url?.AbsoluteUri;
+        if (absolute is not null && await _db.Opportunities.AnyAsync(opportunity =>
+                opportunity.SourceUrl == absolute || opportunity.SourceUrl == request.Url!.Trim(),
+                cancellationToken))
+            return Conflict(new { message = "Utlysningen med den länken finns redan i inkorgen." });
+        var opportunity = new Opportunity
+        {
+            Title = title,
+            Description = request.Description?.Trim() ?? "",
+            SourceUrl = absolute ?? "",
+            SourceName = "Manuellt",
+            Deadline = deadline,
+            DeadlineDateOnly = dateOnly,
+            Eligibility = request.Eligibility?.Trim(),
+            GrantScope = request.Scope?.Trim(),
+            FundingNote = request.FundingNote?.Trim(),
+        };
+        _db.Opportunities.Add(opportunity);
+        await _db.SaveChangesAsync(cancellationToken);
+        await matching.UpdateMatchesAsync(cancellationToken);
+        return CreatedAtAction(nameof(Get), new { id = opportunity.Id }, new { id = opportunity.Id });
+    }
+
+    private static bool TooLong(string? value, int limit) => value is { } text && text.Length > limit;
+
+    public sealed record ManualCall(string? Url, string? Title, string? Description, string? Deadline,
+        string? Eligibility, string? Scope, string? FundingNote);
+    public sealed record ManualUrl(string? Url);
 
     [HttpPost("refresh")]
     public async Task<IActionResult> Refresh([FromServices] DiscoveryWorker worker, CancellationToken cancellationToken)

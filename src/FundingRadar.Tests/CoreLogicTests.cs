@@ -1,5 +1,6 @@
 #nullable enable
 
+using FundingRadar.Api.Controllers;
 using FundingRadar.Api.Services;
 using Xunit;
 
@@ -163,6 +164,21 @@ public class CallDocumentLinkTests
     {
         var description = string.Join(' ', Enumerable.Range(1, 12).Select(index => $"https://x.example.com/{index}"));
         Assert.Equal(8, ProposalCallDocuments.Links(null, description).Length);
+    }
+}
+
+public class ManualCallTests
+{
+    [Theory]
+    [InlineData("https://example.se/kall", true)]
+    [InlineData("http://example.se", true)]
+    [InlineData("ftp://example.se", false)]
+    [InlineData("https://user:pass@example.se", false)]
+    [InlineData("", false)]
+    [InlineData("inte en url", false)]
+    public void ManualUrlAcceptsOnlyPlainWebLinks(string raw, bool expected)
+    {
+        Assert.Equal(expected, OpportunitiesController.TryManualUrl(raw, out _));
     }
 }
 
