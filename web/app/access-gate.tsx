@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import Link from 'next/link';
 import QRCode from 'qrcode';
 
 type Session = { accessToken: string; secret?: string; otpauth?: string };
@@ -124,6 +125,7 @@ export function AccessGate({ children }: { children: (lock: () => void) => React
               value={password} onChange={event => setPassword(event.target.value)} maxLength={256} required />
             <button type="submit" disabled={pending}>{pending ? 'Loggar in…' : 'Logga in'}</button>
             <p className="access-hint">Samma inloggning som Projektplanering.</p>
+            <Link href="/guest">Gäståtkomst</Link>
             {message && <p role="alert">{message}</p>}
           </form>
         ) : step === 'enroll' ? (

@@ -1,8 +1,6 @@
 using System;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -43,23 +41,7 @@ builder.Services.AddHttpClient("ProposalCallDocuments")
 builder.Services.AddHttpClient<EuropeanFundingImporter>(client => client.Timeout = TimeSpan.FromSeconds(25));
 builder.Services.AddHttpClient<EurostarsImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddHttpClient<FormasImporter>(client => client.Timeout = TimeSpan.FromSeconds(20));
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
-{
-    options.Cookie.Name = "__Secure-FundingRadar";
-    options.Cookie.Path = "/api";
-    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-    options.Cookie.HttpOnly = true;
-    options.Cookie.SameSite = SameSiteMode.Strict;
-    options.ExpireTimeSpan = TimeSpan.FromHours(12);
-    options.Events.OnRedirectToLogin = context =>
-    {
-        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        return Task.CompletedTask;
-    };
-}).AddScheme<AuthenticationSchemeOptions, JohnBotAuthenticationHandler>(
-    JohnBotAuthenticationHandler.SchemeName, _ => { });
-builder.Services.AddAuthorization(options =>
-    options.AddPolicy("Admin", policy => policy.RequireRole("admin")));
+builder.Services.AddFundingRadarAuthentication();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

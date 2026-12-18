@@ -25,7 +25,7 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
 {
     internal const string SourceName = "EU Funding & Tenders";
     private const string Search = "https://api.tech.ec.europa.eu/search-api/prod/rest/search?apiKey=SEDIA";
-    private const string TopicPath = "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/topic-details/";
+    internal const string TopicPath = "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/topic-details/";
     private const int PageSize = 35;
     private const int MaxPages = 2;
     private static readonly Regex IndividualAward = new(

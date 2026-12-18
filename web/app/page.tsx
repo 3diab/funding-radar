@@ -8,6 +8,7 @@ import { Sources } from './sources';
 import { Digest } from './digest';
 import { ProposalStudio } from './proposal-studio';
 import { ManualCallDialog } from './manual-call-dialog';
+import { Deadline, deadlineFormat } from './deadline';
 
 interface Opportunity {
   id: number;
@@ -35,13 +36,6 @@ interface Opportunity {
   status: string;
   createdAt: string;
 }
-
-const deadlineFormat = new Intl.DateTimeFormat('sv-SE', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'Europe/Stockholm',
-});
 
 const statuses = {
   New: 'Ogranskad',
@@ -124,19 +118,6 @@ function useStoredState<T>(key: string, initial: T) {
     } catch { /* private mode */ }
   }, [key, value]);
   return [value, setValue] as const;
-}
-
-function Deadline({ value, withTime = false }: { value: string | null; withTime?: boolean }) {
-  const date = value ? new Date(value) : null;
-  if (!date || Number.isNaN(date.getTime())) return <>–</>;
-
-  const time = withTime ? date.toLocaleTimeString('sv-SE', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Europe/Stockholm',
-  }) : null;
-
-  return <time dateTime={date.toISOString()}>{deadlineFormat.format(date)}{time && ` kl. ${time}`}</time>;
 }
 
 function sourceLink(value: string) {
