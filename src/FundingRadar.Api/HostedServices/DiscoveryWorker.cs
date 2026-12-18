@@ -101,7 +101,8 @@ public class DiscoveryWorker(
             var fallbackSources = sources.Where(source => integrated.TryGetValue(source.Kind, out var success) && !success).ToArray();
             var fallbackScan = ScanWebsitesAsync(fallbackSources, websiteImporter, cancellationToken);
             var websiteResults = (await websiteScan).Concat(await fallbackScan).ToArray();
-            await OpportunitiesFromRemovedSources(db.Opportunities, db.FundingSources).ExecuteDeleteAsync(cancellationToken);
+            await OpportunitiesFromRemovedSources(db.Opportunities, db.FundingSources, db.OpportunitySupplements)
+                .ExecuteDeleteAsync(cancellationToken);
             await StoreWebsiteScansAsync(db, websites.Concat(fallbackSources).ToArray(), websiteResults, cancellationToken);
             // A fallback scan is not the primary feed: label it so the Sources tab
             // never presents a degraded check as a healthy one.
@@ -134,7 +135,7 @@ public class DiscoveryWorker(
     }
 
     internal static IQueryable<Opportunity> OpportunitiesFromRemovedSources(IQueryable<Opportunity> opportunities,
-        IQueryable<FundingSource> sources)
+        IQueryable<FundingSource> sources, IQueryable<OpportunitySupplement> supplements)
     {
         var active = sources.Where(source => source.Active);
         var removed = sources.Where(source => !source.Active);
@@ -151,7 +152,8 @@ public class DiscoveryWorker(
                 removed.Any(source => row.Item.SourceReference == "website:" + source.Id.ToString()) ||
                 (row.Kind != null && removed.Any(source => source.Kind == row.Kind) &&
                     !active.Any(source => source.Kind == row.Kind)))
-            .Select(row => row.Item);
+            .Select(row => row.Item)
+            .Where(item => !supplements.Any(supplement => supplement.OpportunityId == item.Id));
     }
 
     private static async Task<WebsiteSourceImporter.Scan[]> ScanWebsitesAsync(FundingSource[] sources,

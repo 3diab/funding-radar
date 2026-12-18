@@ -25,6 +25,8 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<FundingSource>().HasIndex(source => source.Url).IsUnique();
+        modelBuilder.Entity<OpportunitySupplement>().HasOne<Opportunity>().WithMany()
+            .HasForeignKey(supplement => supplement.OpportunityId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<DigestRecipient>().HasIndex(recipient => recipient.Email).IsUnique();
         var draft = modelBuilder.Entity<ProposalDraft>();
         draft.HasKey(item => item.OpportunityId);

@@ -1,10 +1,29 @@
 #nullable enable
 
 using FundingRadar.Api.Controllers;
+using FundingRadar.Api.HostedServices;
 using FundingRadar.Api.Services;
+using FundingRadar.Core.Models;
 using Xunit;
 
 namespace FundingRadar.Tests;
+
+public class DiscoveryCleanupTests
+{
+    [Fact]
+    public void RemovedSourcesKeepCallsWithSupplements()
+    {
+        var opportunities = new[] {
+            new Opportunity { Id = 1, SourceReference = "website:7" },
+            new Opportunity { Id = 2, SourceReference = "website:7" },
+        }.AsQueryable();
+        var sources = new[] { new FundingSource { Id = 7, Active = false } }.AsQueryable();
+        var supplements = new[] { new OpportunitySupplement { OpportunityId = 1 } }.AsQueryable();
+
+        Assert.Equal(2, Assert.Single(DiscoveryWorker.OpportunitiesFromRemovedSources(
+            opportunities, sources, supplements)).Id);
+    }
+}
 
 /// <summary>RFC 6238 behaviour: six digits, 30 second step, one step of drift.</summary>
 public class TotpTests
