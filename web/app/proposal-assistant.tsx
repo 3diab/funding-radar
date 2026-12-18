@@ -42,6 +42,9 @@ export interface ProposalChat {
 
 export const emptyProposalChat: ProposalChat = { message: '', attachments: [] };
 const draftContextLimit = 12_000;
+// Preset review prompt: decision first, then formal requirements, with the
+// funder location and library evidence named for every material finding.
+const goNoGoPrompt = 'Sätt upp en go/no-go-granskning av utlysningen för 3DI. Börja med beslutet: kan vi söka ensamma, eller krävs consortium med antal, organisationstyper och länder; formella behörighetsvillkor; stödplatser, stödgrad och medfinansiering. Därefter krav: obligatoriska avsnitt, sid- och teckengränser, bilagor och bedömningskriterier. För varje viktigt fynd: ange var i utlysningen det står (avsnitt eller sida), länk företagsmaterial i biblioteket som styr påståendet, och säg vad som kräver manuell bekräftelse. Markera explicit när underlaget saknas eller motstrider. Håll ämnesrelevans och behörighet åtskilda – nyckelordsmatchning säger inget om att vi kvalificerar.';
 
 function draftExcerpt(text: string) {
   if (text.length <= draftContextLimit) return text;
@@ -240,6 +243,10 @@ export function ProposalAssistant({ active, callId, draft, draftLocked, readDraf
                 <button type="button" className="proposal-action" disabled={!!working || draftLocked}
                   onClick={() => void send('Gå igenom utlysningen. Vilka krav behöver vi uppfylla och vad gör vi först?')}>
                   Gå igenom kraven
+                </button>
+                <button type="button" className="proposal-action" disabled={!!working || draftLocked}
+                  onClick={() => void send(goNoGoPrompt)}>
+                  Go/no-go: söbarhet och krav
                 </button>
                 <button type="button" className="proposal-action" disabled={!!working || draftLocked || attachments.length >= 3}
                   onClick={chooseFile}>Bifoga en fil</button>
