@@ -66,7 +66,7 @@ public class DigestController(AppDbContext db, DigestMail mail) : ControllerBase
         var opportunities = await db.Opportunities.AsNoTracking()
             .Where(item => item.CreatedAt >= since && item.CreatedAt < cutoff && item.SourceName != "STIM (mock)")
             .OrderByDescending(item => item.MatchScore).ThenBy(item => item.Title)
-            .Select(item => new DigestOpportunity(item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.MatchScore))
+            .Select(item => new DigestOpportunity(item.Title, item.SourceName, item.SourceUrl, item.Deadline, item.DeadlineDateOnly, item.MatchScore))
             .ToListAsync(cancellationToken);
 
         var content = DigestContent.Create(since, cutoff, opportunities, test: true);

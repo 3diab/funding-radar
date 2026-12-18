@@ -205,3 +205,16 @@ public class RetrievalTests
         Assert.Equal(2, ordered.Count);
     }
 }
+public class ExactDeadlineTests
+{
+    [Theory]
+    [InlineData("2027-02-02", false)]
+    [InlineData("2027-02-02T00:00:00", false)]
+    [InlineData("2027-02-02T17:00:00", true)]
+    [InlineData("2027-02-02T17:00:00+01:00", true)]
+    public void ExactDeadlineIsTrustedOnlyWithRealTime(string raw, bool trusted)
+    {
+        var result = EuropeanFundingImporter.TryExactDeadline(raw);
+        Assert.Equal(trusted, result.HasValue);
+    }
+}

@@ -9,7 +9,7 @@ using System.Text;
 namespace FundingRadar.Api.Services;
 
 internal sealed record DigestOpportunity(string Title, string SourceName, string? SourceUrl,
-    DateTime? Deadline, double? MatchScore);
+    DateTime? Deadline, bool DeadlineDateOnly, double? MatchScore);
 
 internal sealed record DigestContent(string Subject, string PlainText, string Html)
 {
@@ -43,7 +43,8 @@ internal sealed record DigestContent(string Subject, string PlainText, string Ht
         foreach (var item in opportunities)
         {
             var deadline = item.Deadline is DateTime value
-                ? TimeZoneInfo.ConvertTimeFromUtc(value, DigestMail.Stockholm).ToString("d MMM yyyy", Swedish)
+                ? TimeZoneInfo.ConvertTimeFromUtc(value, DigestMail.Stockholm)
+                    .ToString(item.DeadlineDateOnly ? "d MMM yyyy" : "d MMM yyyy 'kl.' HH:mm", Swedish)
                 : null;
             var match = item.MatchScore is double score ? $"{Math.Round(score)} %" : null;
             var url = Uri.TryCreate(item.SourceUrl, UriKind.Absolute, out var source) &&

@@ -167,6 +167,8 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
 
         var today = DateOnly.FromDateTime(utcNow);
         var deadline = dates.Select(ParseDate).Where(date => date.HasValue && date.Value >= today).Min();
+        var exact = dates.Select(TryExactDeadline).Where(date => date.HasValue && date.Value >= utcNow).Min();
+        if (exact.HasValue) deadline = DateOnly.FromDateTime(exact.Value);
         var title = First(fields, "title") ?? hit.Summary;
         if (!deadline.HasValue || string.IsNullOrWhiteSpace(title)) return null;
 
@@ -176,11 +178,13 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
         {
             // Call document, section 10. The budget summary describes the whole call.
             return new(TopicPath + identifier, title, description, deadline.Value, opening, null, 200_000, false, 60,
-                "Högst 200 000 EUR per projekt. EU finansierar 60 % av den stödberättigande projektbudgeten enligt avsnitt 10 i utlysningsdokumentet.");
+                "Högst 200 000 EUR per projekt. EU finansierar 60 % av den stödberättigande projektbudgeten enligt avsnitt 10 i utlysningsdokumentet.",
+                ExactDeadline: exact);
         }
 
         var (minimum, maximum) = ReadExpectedContribution(First(fields, "budgetOverview"));
-        return new(TopicPath + identifier, title, description, deadline.Value, opening, minimum, maximum, maximum.HasValue, null, null);
+        return new(TopicPath + identifier, title, description, deadline.Value, opening, minimum, maximum, maximum.HasValue, null, null,
+            ExactDeadline: exact);
     }
 
     private static (decimal? Minimum, decimal? Maximum) ReadExpectedContribution(string? budget)
@@ -218,6 +222,15 @@ public class EuropeanFundingImporter(HttpClient client, AppDbContext db, Matchin
     private static DateTime? ParseTimestamp(string value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
             ? date.UtcDateTime : null;
+
+    // SEDIA sometimes carries the real submission time (e.g. 17:00). Trust it only
+    // when a non-midnight time is present; date-only stays a date-only fact.
+    internal static DateTime? TryExactDeadline(string value)
+    {
+        var match = Regex.Match(value, @"^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})");
+        if (!match.Success || (match.Groups[1].Value == "00" && match.Groups[2].Value == "00")) return null;
+        return ParseTimestamp(value);
+    }
 
     private static string PlainText(string html) => WebUtility.HtmlDecode(
         Regex.Replace(Regex.Replace(html, @"</(?:p|li|h[1-6])>", "\n", RegexOptions.IgnoreCase), "<[^>]*>", "")).Trim();
